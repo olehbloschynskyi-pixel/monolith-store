@@ -1517,9 +1517,6 @@ function bindEvents() {
   $("#checkout-backdrop").onclick = (e) => {
     if (e.target === $("#checkout-backdrop")) $("#checkout-backdrop").hidden = true;
   };
-  $("#account-backdrop").onclick = (e) => {
-    if (e.target === $("#account-backdrop")) $("#account-backdrop").hidden = true;
-  };
 
   document.addEventListener("click", (e) => {
     if (e.target.closest("[data-close-product]")) $("#product-backdrop").hidden = true;
