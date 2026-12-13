@@ -3,11 +3,35 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import sqlite3
 
 DB_PATH = os.path.expanduser("~/Desktop/парсер поставщиков /data/products.db")
 OUT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "catalog.json")
+
+
+def retail_price(cost: float | None) -> int | None:
+    """Роздрібна націнка з психологічним округленням до 9 / 49 / 99."""
+    if cost is None:
+        return None
+    c = float(cost)
+    if c <= 0:
+        return None
+    if c < 100:
+        raw = c * 2.2
+        return int(math.ceil((raw + 1) / 10.0) * 10 - 1)
+    if c < 400:
+        raw = c * 1.7
+        return int(math.ceil((raw + 1) / 10.0) * 10 - 1)
+    if c < 900:
+        raw = c * 1.45
+        return int(math.ceil((raw + 1) / 50.0) * 50 - 1)
+    if c < 2500:
+        raw = c * 1.32
+        return int(math.ceil((raw + 1) / 100.0) * 100 - 1)
+    raw = c * 1.28
+    return int(math.ceil((raw + 1) / 100.0) * 100 - 1)
 
 
 def sync() -> None:
@@ -46,7 +70,8 @@ def sync() -> None:
                 "category": group,
                 "category_slug": slug,
                 "brand": r["brand"] or "",
-                "price": r["price"],
+                "price": retail_price(r["price"]),
+                "cost_price": r["price"],
                 "currency": "UAH",
                 "availability": r["availability"] or "В наявності",
                 "description": r["description"] or "",
