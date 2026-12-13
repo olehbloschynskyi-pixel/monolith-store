@@ -3,6 +3,10 @@
 const FREE_SHIPPING_UAH = 1500;
 const PAGE_SIZE = 24;
 
+const SUPABASE_URL = "https://cdnydfqmxqhqskailrhr.supabase.co";
+const SUPABASE_KEY = "sb_publishable_X0LkNUQKWQ4AvxP2HPHAkg_tEiATQlY";
+const sb = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
+
 const CAT_LABELS_UK = {
   all: "Усі товари",
   cases: "Чохли",
@@ -42,6 +46,8 @@ const state = {
   sort: "featured",
   onlyAvailable: true,
   cart: loadCart(),
+  user: null,
+  profile: null,
 };
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -899,6 +905,12 @@ function openCheckoutModal() {
 
   const form = $("#checkout-form");
   bindPhoneMask(form.querySelector(".ua-phone"));
+  if (state.profile) {
+    if (state.profile.full_name) form.elements.name.value = state.profile.full_name;
+    if (state.profile.phone) form.elements.phone.value = formatUaPhone(state.profile.phone);
+    if (state.profile.city) form.elements.city.value = state.profile.city;
+    if (state.profile.branch) form.elements.branch.value = state.profile.branch;
+  }
 
   let selectedCityRef = "";
   const deliverySel = $("#np-delivery");
@@ -1055,6 +1067,38 @@ function openCheckoutModal() {
       return;
     }
 
+    // Зберігаємо замовлення у Supabase (якщо підключено)
+    if (sb) {
+      try {
+        await sb.from("orders").insert({
+          user_id: state.user?.id || null,
+          order_num: String(orderNum),
+          customer_name: payload.name,
+          phone: payload.phone,
+          city: payload.city,
+          delivery: payload.delivery,
+          branch: payload.branch,
+          payment: payload.payment,
+          items: payload.items,
+          total: payload.total,
+          status: "Нове",
+        });
+        if (state.user) {
+          await sb.from("profiles").upsert({
+            id: state.user.id,
+            full_name: payload.name,
+            phone: payload.phone,
+            city: payload.city,
+            branch: payload.branch,
+            updated_at: new Date().toISOString(),
+          });
+          await loadProfile();
+        }
+      } catch (e) {
+        console.warn("Supabase order save skipped:", e);
+      }
+    }
+
     state.cart = [];
     saveCart();
     $("#checkout-modal").innerHTML = `
@@ -1074,9 +1118,264 @@ function openCheckoutModal() {
   };
 }
 
+/* ---------- Акаунт та авторизація (Supabase) ---------- */
+function updateAccountUI() {
+  const dot = $("#account-dot");
+  const btn = $("#account-btn");
+  if (!dot || !btn) return;
+  dot.hidden = !state.user;
+  btn.title = state.user ? `Кабінет (${state.user.email})` : "Увійти / Реєстрація";
+}
+
+async function loadProfile() {
+  if (!sb || !state.user) {
+    state.profile = null;
+    return;
+  }
+  try {
+    const { data } = await sb.from("profiles").select("*").eq("id", state.user.id).maybeSingle();
+    state.profile = data || { full_name: state.user.user_metadata?.full_name || "", phone: "", city: "", branch: "" };
+  } catch {
+    state.profile = null;
+  }
+}
+
+async function initAuth() {
+  if (!sb) return;
+  const { data } = await sb.auth.getSession();
+  state.user = data?.session?.user || null;
+  updateAccountUI();
+  if (state.user) await loadProfile();
+
+  sb.auth.onAuthStateChange(async (_event, session) => {
+    state.user = session?.user || null;
+    updateAccountUI();
+    if (state.user) await loadProfile();
+    else state.profile = null;
+  });
+}
+
+function openAccountModal(defaultTab = "login") {
+  const backdrop = $("#account-backdrop");
+  const modal = $("#account-modal");
+  backdrop.hidden = false;
+
+  if (!sb) {
+    modal.innerHTML = `
+      <div class="modal-head"><h2>Акаунт</h2><button class="icon-btn" data-close-account>✕</button></div>
+      <div class="modal-body"><p>Сервіс авторизації тимчасово недоступний.</p></div>`;
+    return;
+  }
+
+  if (!state.user) {
+    renderAuthModal(defaultTab);
+  } else {
+    renderCabinetModal(defaultTab === "orders" ? "orders" : "profile");
+  }
+}
+
+function renderAuthModal(mode = "login") {
+  const modal = $("#account-modal");
+  const isReg = mode === "register";
+  modal.innerHTML = `
+    <div class="modal-head">
+      <h2>${isReg ? "Реєстрація" : "Вхід в акаунт"}</h2>
+      <button class="icon-btn" data-close-account aria-label="Закрити">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="auth-tabs">
+        <button type="button" class="auth-tab ${!isReg ? "active" : ""}" data-auth-tab="login">Вхід</button>
+        <button type="button" class="auth-tab ${isReg ? "active" : ""}" data-auth-tab="register">Реєстрація</button>
+      </div>
+      <form id="auth-form" class="form-grid">
+        ${
+          isReg
+            ? `<label class="field-label">Ім'я та прізвище *
+                 <input class="field-input" name="name" required minlength="2" maxlength="60" placeholder="Олександр Коваленко">
+               </label>`
+            : ""
+        }
+        <label class="field-label">
+          Email *
+          <input class="field-input" name="email" type="email" required maxlength="80" placeholder="you@example.com">
+        </label>
+        <label class="field-label">
+          Пароль *
+          <input class="field-input" name="password" type="password" required minlength="6" maxlength="64" placeholder="Мінімум 6 символів">
+        </label>
+        <button type="submit" class="btn btn-primary btn-full">${isReg ? "Створити акаунт" : "Увійти"}</button>
+      </form>
+    </div>
+  `;
+
+  $$("#account-modal [data-auth-tab]").forEach((b) => {
+    b.onclick = () => renderAuthModal(b.dataset.authTab);
+  });
+
+  $("#auth-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const form = e.target;
+    const btn = form.querySelector('button[type="submit"]');
+    btn.disabled = true;
+    const fd = new FormData(form);
+    const email = String(fd.get("email") || "").trim();
+    const password = String(fd.get("password") || "");
+    const fullName = String(fd.get("name") || "").trim();
+
+    try {
+      if (isReg) {
+        const { data, error } = await sb.auth.signUp({
+          email,
+          password,
+          options: { data: { full_name: fullName } },
+        });
+        if (error) throw error;
+        if (data.user) {
+          try {
+            await sb.from("profiles").upsert({ id: data.user.id, full_name: fullName });
+          } catch {}
+        }
+        if (data.session) {
+          state.user = data.user;
+          updateAccountUI();
+          await loadProfile();
+          toast("Акаунт створено!");
+          renderCabinetModal("profile");
+        } else {
+          toast("Перевірте пошту для підтвердження акаунту");
+          $("#account-backdrop").hidden = true;
+        }
+      } else {
+        const { data, error } = await sb.auth.signInWithPassword({ email, password });
+        if (error) throw error;
+        state.user = data.user;
+        updateAccountUI();
+        await loadProfile();
+        toast("Вітаємо!");
+        renderCabinetModal("profile");
+      }
+    } catch (err) {
+      toast(err.message || "Помилка авторизації");
+      btn.disabled = false;
+    }
+  };
+}
+
+async function renderCabinetModal(tab = "profile") {
+  const modal = $("#account-modal");
+  const prof = state.profile || {};
+  modal.innerHTML = `
+    <div class="modal-head">
+      <h2>Особистий кабінет</h2>
+      <button class="icon-btn" data-close-account aria-label="Закрити">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="auth-tabs">
+        <button type="button" class="auth-tab ${tab === "profile" ? "active" : ""}" data-cab-tab="profile">Профіль</button>
+        <button type="button" class="auth-tab ${tab === "orders" ? "active" : ""}" data-cab-tab="orders">Мої замовлення</button>
+      </div>
+      <div id="cabinet-content"></div>
+    </div>
+  `;
+
+  $$("#account-modal [data-cab-tab]").forEach((b) => {
+    b.onclick = () => renderCabinetModal(b.dataset.cabTab);
+  });
+
+  const box = $("#cabinet-content");
+  if (tab === "profile") {
+    box.innerHTML = `
+      <p style="margin:0 0 14px;font-size:12.5px;color:var(--ink-muted)">Email: <strong>${esc(state.user.email)}</strong></p>
+      <form id="profile-form" class="form-grid">
+        <label class="field-label">
+          Ім'я та прізвище
+          <input class="field-input" name="full_name" maxlength="60" value="${esc(prof.full_name || "")}" placeholder="Олександр Коваленко">
+        </label>
+        <label class="field-label">
+          Телефон
+          <input class="field-input ua-phone" name="phone" type="tel" maxlength="19" value="${esc(formatUaPhone(prof.phone || ""))}" placeholder="+380 (__) ___-__-__">
+        </label>
+        <label class="field-label">
+          Місто (Нова Пошта)
+          <input class="field-input" name="city" maxlength="60" value="${esc(prof.city || "")}" placeholder="Київ, Харків, Львів…">
+        </label>
+        <label class="field-label">
+          Відділення / поштомат
+          <input class="field-input" name="branch" maxlength="140" value="${esc(prof.branch || "")}" placeholder="Відділення №1">
+        </label>
+        <button type="submit" class="btn btn-primary btn-full">Зберегти профіль</button>
+        <button type="button" class="btn btn-ghost btn-full" id="logout-btn">Вийти з акаунту</button>
+      </form>
+    `;
+    bindPhoneMask(box.querySelector(".ua-phone"));
+    $("#profile-form").onsubmit = async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const updated = {
+        id: state.user.id,
+        full_name: String(fd.get("full_name") || "").trim(),
+        phone: String(fd.get("phone") || "").trim(),
+        city: String(fd.get("city") || "").trim(),
+        branch: String(fd.get("branch") || "").trim(),
+        updated_at: new Date().toISOString(),
+      };
+      const { error } = await sb.from("profiles").upsert(updated);
+      if (error) {
+        toast("Помилка збереження (перевірте SQL таблиці)");
+        return;
+      }
+      state.profile = updated;
+      toast("Профіль збережено");
+    };
+    $("#logout-btn").onclick = async () => {
+      await sb.auth.signOut();
+      state.user = null;
+      state.profile = null;
+      updateAccountUI();
+      $("#account-backdrop").hidden = true;
+      toast("Ви вийшли з акаунту");
+    };
+  } else {
+    box.innerHTML = `<p style="color:var(--ink-muted);font-size:13px">Завантаження замовлень…</p>`;
+    try {
+      const { data, error } = await sb
+        .from("orders")
+        .select("*")
+        .eq("user_id", state.user.id)
+        .order("created_at", { ascending: false })
+        .limit(30);
+      if (error) throw error;
+      if (!data || !data.length) {
+        box.innerHTML = `<p style="text-align:center;color:var(--ink-muted);padding:28px 0">У вас ще немає замовлень.</p>`;
+      } else {
+        box.innerHTML = data
+          .map((o) => {
+            const dt = new Date(o.created_at).toLocaleString("uk-UA", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+            const itemsHtml = (o.items || [])
+              .map((it) => `• ${esc(it.name)} × ${it.qty || 1} (${formatPrice(it.price)})`)
+              .join("<br>");
+            return `<div class="order-card">
+              <div class="order-card-head">
+                <strong>Замовлення #${esc(o.order_num)}</strong>
+                <span class="order-badge">${esc(o.status || "Нове")}</span>
+              </div>
+              <div class="order-card-meta">${dt} · ${esc(o.city)}, ${esc(o.branch)}</div>
+              <div class="order-card-items">${itemsHtml}</div>
+              <div style="margin-top:8px;font-weight:800;font-size:14px">Разом: ${formatPrice(o.total)}</div>
+            </div>`;
+          })
+          .join("");
+      }
+    } catch {
+      box.innerHTML = `<p style="color:var(--ink-muted);font-size:13px">Не вдалося завантажити історію замовлень.</p>`;
+    }
+  }
+}
+
 /* ---------- Events ---------- */
 function bindEvents() {
   $("#theme-toggle").onclick = toggleTheme;
+  $("#account-btn").onclick = () => openAccountModal("login");
   $("#cart-open").onclick = openCartDrawer;
   $("#cart-close").onclick = closeCartDrawer;
   $("#checkout-open").onclick = openCheckoutModal;
@@ -1090,16 +1389,21 @@ function bindEvents() {
   $("#checkout-backdrop").onclick = (e) => {
     if (e.target === $("#checkout-backdrop")) $("#checkout-backdrop").hidden = true;
   };
+  $("#account-backdrop").onclick = (e) => {
+    if (e.target === $("#account-backdrop")) $("#account-backdrop").hidden = true;
+  };
 
   document.addEventListener("click", (e) => {
     if (e.target.closest("[data-close-product]")) $("#product-backdrop").hidden = true;
     if (e.target.closest("[data-close-checkout]")) $("#checkout-backdrop").hidden = true;
+    if (e.target.closest("[data-close-account]")) $("#account-backdrop").hidden = true;
   });
 
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       $("#product-backdrop").hidden = true;
       $("#checkout-backdrop").hidden = true;
+      $("#account-backdrop").hidden = true;
       closeCartDrawer();
     }
   });
@@ -1234,6 +1538,7 @@ async function init() {
   initTheme();
   renderCartBadge();
   bindEvents();
+  initAuth();
 
   try {
     const res = await fetch("data/catalog.json");
