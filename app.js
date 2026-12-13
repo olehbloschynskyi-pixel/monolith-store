@@ -1465,6 +1465,13 @@ function bindEvents() {
   $("#account-btn").onclick = () => openAccountModal("login");
   $("#cart-open").onclick = openCartDrawer;
   $("#cart-close").onclick = closeCartDrawer;
+  $("#cart-clear").onclick = () => {
+    if (!state.cart.length) return;
+    state.cart = [];
+    saveCart();
+    renderCartDrawer();
+    toast("Кошик очищено");
+  };
   $("#checkout-open").onclick = openCheckoutModal;
 
   $("#cart-backdrop").onclick = (e) => {
