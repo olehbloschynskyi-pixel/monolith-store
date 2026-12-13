@@ -1174,6 +1174,36 @@ function openAccountModal(defaultTab = "login") {
   }
 }
 
+function isValidFullName(val) {
+  const parts = String(val || "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length < 2) return false;
+  const wordRe = /^[A-Za-zА-Яа-яІіЇїЄєҐґ'-]{2,30}$/;
+  return parts.every((w) => wordRe.test(w));
+}
+
+function validatePassword(pwd) {
+  const s = String(pwd || "");
+  if (s.length < 8) return "Пароль має містити мінімум 8 символів";
+  if (!/[A-Za-zА-Яа-яІіЇїЄєҐґ]/.test(s) || !/\d/.test(s)) {
+    return "Пароль має містити і букви, і цифри";
+  }
+  const low = s.toLowerCase();
+  const weak = ["12345678", "123456789", "qwerty12", "qwerty123", "password1", "11111111", "00000000", "abc12345"];
+  if (weak.includes(low) || /^(.)\1+$/.test(s)) {
+    return "Занадто простий пароль, придумайте надійніший";
+  }
+  return null;
+}
+
+function getSignupCooldownLeft() {
+  const until = Number(localStorage.getItem("monolith_signup_cd") || 0);
+  return Math.max(0, Math.ceil((until - Date.now()) / 1000));
+}
+
+function setSignupCooldown(seconds = 60) {
+  localStorage.setItem("monolith_signup_cd", String(Date.now() + seconds * 1000));
+}
+
 function renderAuthModal(mode = "login") {
   const modal = $("#account-modal");
   const isReg = mode === "register";
@@ -1191,7 +1221,8 @@ function renderAuthModal(mode = "login") {
         ${
           isReg
             ? `<label class="field-label">Ім'я та прізвище *
-                 <input class="field-input" name="name" required minlength="2" maxlength="60" placeholder="Олександр Коваленко">
+                 <input class="field-input" name="name" required minlength="5" maxlength="60" placeholder="Олександр Коваленко">
+                 <small style="font-weight:400;color:var(--ink-muted)">Формат: Ім'я Прізвище (два слова)</small>
                </label>`
             : ""
         }
@@ -1201,7 +1232,8 @@ function renderAuthModal(mode = "login") {
         </label>
         <label class="field-label">
           Пароль *
-          <input class="field-input" name="password" type="password" required minlength="6" maxlength="64" placeholder="Мінімум 6 символів">
+          <input class="field-input" name="password" type="password" required minlength="${isReg ? 8 : 6}" maxlength="64" placeholder="${isReg ? "Мін. 8 символів (букви + цифри)" : "Введіть пароль"}">
+          ${isReg ? `<small style="font-weight:400;color:var(--ink-muted)">Мін. 8 символів, букви та цифри (спецсимволи не потрібні)</small>` : ""}
         </label>
         <button type="submit" class="btn btn-primary btn-full">${isReg ? "Створити акаунт" : "Увійти"}</button>
       </form>
@@ -1215,15 +1247,36 @@ function renderAuthModal(mode = "login") {
   $("#auth-form").onsubmit = async (e) => {
     e.preventDefault();
     const form = e.target;
-    const btn = form.querySelector('button[type="submit"]');
-    btn.disabled = true;
     const fd = new FormData(form);
     const email = String(fd.get("email") || "").trim();
     const password = String(fd.get("password") || "");
     const fullName = String(fd.get("name") || "").trim();
 
+    if (isReg) {
+      const cd = getSignupCooldownLeft();
+      if (cd > 0) {
+        toast(`Зачекайте ${cd} сек перед повторною реєстрацією`);
+        return;
+      }
+      if (!isValidFullName(fullName)) {
+        toast("Введіть ім'я та прізвище (два слова, напр. Олександр Коваленко)");
+        form.elements.name?.focus();
+        return;
+      }
+      const pwdErr = validatePassword(password);
+      if (pwdErr) {
+        toast(pwdErr);
+        form.elements.password?.focus();
+        return;
+      }
+    }
+
+    const btn = form.querySelector('button[type="submit"]');
+    btn.disabled = true;
+
     try {
       if (isReg) {
+        setSignupCooldown(60);
         const { data, error } = await sb.auth.signUp({
           email,
           password,
