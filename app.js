@@ -1116,10 +1116,7 @@ function bindEvents() {
     if ($("#search-input").value !== val) $("#search-input").value = val;
     if ($("#mobile-search-input").value !== val) $("#mobile-search-input").value = val;
     clearTimeout(searchTimer);
-    searchTimer = setTimeout(() => {
-      applyFilters(true);
-      if (val.trim()) scrollToCatalog();
-    }, 180);
+    searchTimer = setTimeout(() => applyFilters(true), 180);
   };
   const onSearchKey = (e) => {
     if (e.key === "Enter") {

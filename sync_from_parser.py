@@ -30,6 +30,8 @@ def sync() -> None:
     cat_counts: dict[str, dict] = {}
     for r in rows:
         imgs = [x.strip() for x in (r["images"] or "").split(";") if x.strip()]
+        if not imgs:
+            continue
         slug = r["category_slug"] or "other"
         group = r["category_group"] or "Інше"
         if slug not in cat_counts:
