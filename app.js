@@ -1148,9 +1148,14 @@ async function initAuth() {
   updateAccountUI();
   if (state.user) await loadProfile();
 
-  sb.auth.onAuthStateChange(async (_event, session) => {
+  sb.auth.onAuthStateChange(async (event, session) => {
     state.user = session?.user || null;
     updateAccountUI();
+    if (event === "PASSWORD_RECOVERY") {
+      $("#account-backdrop").hidden = false;
+      renderNewPasswordModal();
+      return;
+    }
     if (state.user) await loadProfile();
     else state.profile = null;
   });
@@ -1260,6 +1265,7 @@ function renderAuthModal(mode = "login") {
           <input class="field-input" name="password" type="password" required minlength="${isReg ? 8 : 6}" maxlength="64" placeholder="${isReg ? "Мін. 8 символів (букви + цифри)" : "Введіть пароль"}">
           ${isReg ? `<small style="font-weight:400;color:var(--ink-muted)">Мін. 8 символів, букви та цифри (спецсимволи не потрібні)</small>` : ""}
         </label>
+        ${!isReg ? `<button type="button" id="forgot-pwd-btn" style="justify-self:end;border:0;background:transparent;padding:0;font-size:12.5px;font-weight:600;color:var(--ink-secondary);text-decoration:underline">Забули пароль?</button>` : ""}
         <button type="submit" class="btn btn-primary btn-full">${isReg ? "Створити акаунт" : "Увійти"}</button>
       </form>
     </div>
@@ -1270,6 +1276,8 @@ function renderAuthModal(mode = "login") {
   });
 
   if (isReg) bindFullNameMask($("#auth-form")?.elements.name);
+  const forgotBtn = $("#forgot-pwd-btn");
+  if (forgotBtn) forgotBtn.onclick = () => renderResetModal();
 
   $("#auth-form").onsubmit = async (e) => {
     e.preventDefault();
@@ -1345,6 +1353,102 @@ function renderAuthModal(mode = "login") {
       }
     } catch (err) {
       toast(err.message || "Помилка авторизації");
+      btn.disabled = false;
+    }
+  };
+}
+
+function renderResetModal() {
+  const modal = $("#account-modal");
+  modal.innerHTML = `
+    <div class="modal-head">
+      <h2>Відновлення паролю</h2>
+      <button class="icon-btn" data-close-account aria-label="Закрити">✕</button>
+    </div>
+    <div class="modal-body">
+      <p style="margin:0 0 16px;font-size:13.5px;color:var(--ink-secondary);line-height:1.5">
+        Введіть ваш Email — ми надішлемо посилання для встановлення нового паролю.
+      </p>
+      <form id="reset-form" class="form-grid">
+        <label class="field-label">
+          Email *
+          <input class="field-input" name="email" type="email" required maxlength="80" placeholder="you@example.com">
+        </label>
+        <button type="submit" class="btn btn-primary btn-full">Надіслати посилання</button>
+        <button type="button" class="btn btn-ghost btn-full" id="back-to-login">Назад до входу</button>
+      </form>
+    </div>
+  `;
+  $("#back-to-login").onclick = () => renderAuthModal("login");
+  $("#reset-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const form = e.target;
+    const email = String(new FormData(form).get("email") || "").trim();
+    if (!isValidEmail(email)) {
+      toast("Введіть коректний Email (напр. name@gmail.com)");
+      form.elements.email?.focus();
+      return;
+    }
+    const cd = getSignupCooldownLeft();
+    if (cd > 0) {
+      toast(`Зачекайте ${cd} сек перед повторним запитом`);
+      return;
+    }
+    const btn = form.querySelector('button[type="submit"]');
+    btn.disabled = true;
+    setSignupCooldown(10);
+    try {
+      const { error } = await sb.auth.resetPasswordForEmail(email, {
+        redirectTo: window.location.origin + window.location.pathname,
+      });
+      if (error) throw error;
+      toast("Лист для скидання паролю надіслано на пошту");
+      renderAuthModal("login");
+    } catch (err) {
+      toast(err.message || "Помилка відправки");
+      btn.disabled = false;
+    }
+  };
+}
+
+function renderNewPasswordModal() {
+  const modal = $("#account-modal");
+  modal.innerHTML = `
+    <div class="modal-head">
+      <h2>Новий пароль</h2>
+      <button class="icon-btn" data-close-account aria-label="Закрити">✕</button>
+    </div>
+    <div class="modal-body">
+      <form id="new-pwd-form" class="form-grid">
+        <label class="field-label">
+          Придумайте новий пароль *
+          <input class="field-input" name="password" type="password" required minlength="8" maxlength="64" placeholder="Мін. 8 символів (букви + цифри)">
+          <small style="font-weight:400;color:var(--ink-muted)">Мін. 8 символів, букви та цифри (спецсимволи не потрібні)</small>
+        </label>
+        <button type="submit" class="btn btn-primary btn-full">Зберегти новий пароль</button>
+      </form>
+    </div>
+  `;
+  $("#new-pwd-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const form = e.target;
+    const pwd = String(new FormData(form).get("password") || "");
+    const err = validatePassword(pwd);
+    if (err) {
+      toast(err);
+      form.elements.password?.focus();
+      return;
+    }
+    const btn = form.querySelector('button[type="submit"]');
+    btn.disabled = true;
+    try {
+      const { error } = await sb.auth.updateUser({ password: pwd });
+      if (error) throw error;
+      toast("Пароль успішно оновлено!");
+      await loadProfile();
+      renderCabinetModal("profile");
+    } catch (ex) {
+      toast(ex.message || "Не вдалося оновити пароль");
       btn.disabled = false;
     }
   };
