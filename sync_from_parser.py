@@ -52,8 +52,13 @@ def sync() -> None:
 
     products = []
     cat_counts: dict[str, dict] = {}
+    _BAD_IMG_MARKERS = ("no_image", "no-image", "placeholder", "bm9faW1hZ2U", "default.jpg", "nophoto")
     for r in rows:
-        imgs = [x.strip() for x in (r["images"] or "").split(";") if x.strip()]
+        imgs = [
+            x.strip()
+            for x in (r["images"] or "").split(";")
+            if x.strip() and not any(m in x.lower() for m in _BAD_IMG_MARKERS)
+        ]
         if not imgs:
             continue
         slug = r["category_slug"] or "other"

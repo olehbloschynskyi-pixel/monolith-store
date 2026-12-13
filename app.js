@@ -506,8 +506,7 @@ function cardHTML(p) {
       <div class="card-media">
         ${
           img
-            ? `${imgTag(img, `alt="${esc(p.name)}" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='block'"`)}
-               <span class="card-fallback" style="display:none">◻</span>`
+            ? imgTag(img, `alt="${esc(p.name)}" loading="lazy" onerror="this.closest('.product-card')?.remove()"`)
             : `<span class="card-fallback">◻</span>`
         }
       </div>
