@@ -1309,7 +1309,7 @@ function renderAuthModal(mode = "login") {
 
     try {
       if (isReg) {
-        setSignupCooldown(60);
+        setSignupCooldown(10);
         const { data, error } = await sb.auth.signUp({
           email,
           password,
