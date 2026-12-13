@@ -1351,27 +1351,68 @@ async function renderCabinetModal(tab = "profile") {
           Телефон
           <input class="field-input ua-phone" name="phone" type="tel" maxlength="19" value="${esc(formatUaPhone(prof.phone || ""))}" placeholder="+380 (__) ___-__-__">
         </label>
-        <button type="submit" class="btn btn-primary btn-full">Зберегти профіль</button>
+        <div id="phone-confirm-box" class="order-summary" style="display:none;flex-direction:column;align-items:stretch;gap:10px">
+          <div id="phone-confirm-text" style="font-size:13px"></div>
+          <div style="display:flex;gap:8px">
+            <button type="button" class="btn btn-primary" id="phone-confirm-yes" style="flex:1;padding:9px 14px">Так, підтвердити</button>
+            <button type="button" class="btn btn-ghost" id="phone-confirm-no" style="flex:1;padding:9px 14px">Змінити</button>
+          </div>
+        </div>
+        <button type="submit" class="btn btn-primary btn-full" id="profile-save-btn">Зберегти профіль</button>
         <button type="button" class="btn btn-ghost btn-full" id="logout-btn">Вийти з акаунту</button>
       </form>
     `;
     bindPhoneMask(box.querySelector(".ua-phone"));
-    $("#profile-form").onsubmit = async (e) => {
-      e.preventDefault();
-      const fd = new FormData(e.target);
-      const updated = {
-        id: state.user.id,
-        full_name: String(fd.get("full_name") || "").trim(),
-        phone: String(fd.get("phone") || "").trim(),
-        updated_at: new Date().toISOString(),
-      };
+    const confirmBox = $("#phone-confirm-box");
+    const confirmText = $("#phone-confirm-text");
+    const saveBtn = $("#profile-save-btn");
+
+    async function doSaveProfile(updated) {
       const { error } = await sb.from("profiles").upsert(updated);
       if (error) {
         toast("Помилка збереження (перевірте SQL таблиці)");
         return;
       }
       state.profile = updated;
+      confirmBox.style.display = "none";
+      saveBtn.style.display = "";
       toast("Профіль збережено");
+    }
+
+    $("#profile-form").onsubmit = async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const fullName = String(fd.get("full_name") || "").trim();
+      const phone = String(fd.get("phone") || "").trim();
+
+      if (phone && !isValidUaPhone(phone)) {
+        toast("Введіть коректний український номер (+380 XX XXX-XX-XX)");
+        box.querySelector(".ua-phone")?.focus();
+        return;
+      }
+
+      const updated = {
+        id: state.user.id,
+        full_name: fullName,
+        phone,
+        updated_at: new Date().toISOString(),
+      };
+
+      // Якщо номер вказано або змінено — просимо підтвердити
+      if (phone && phone !== (prof.phone || "")) {
+        confirmText.innerHTML = `Ви впевнені, що номер <strong>${esc(phone)}</strong> вказано вірно?`;
+        confirmBox.style.display = "flex";
+        saveBtn.style.display = "none";
+        $("#phone-confirm-yes").onclick = () => doSaveProfile(updated);
+        $("#phone-confirm-no").onclick = () => {
+          confirmBox.style.display = "none";
+          saveBtn.style.display = "";
+          box.querySelector(".ua-phone")?.focus();
+        };
+        return;
+      }
+
+      await doSaveProfile(updated);
     };
     $("#logout-btn").onclick = async () => {
       await sb.auth.signOut();
