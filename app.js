@@ -82,8 +82,7 @@ function availMeta(text) {
 /* ---------- Theme ---------- */
 function initTheme() {
   const saved = localStorage.getItem("monolith_theme");
-  const preferred = window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-  const theme = saved || preferred;
+  const theme = saved || "light";
   document.documentElement.setAttribute("data-theme", theme);
 }
 
