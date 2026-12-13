@@ -518,12 +518,17 @@ html[data-theme="dark"] .ico-moon { display: none; }
 }
 
 .showcase-slide {
-  transition: opacity 0.22s ease, transform 0.22s ease;
+  transition:
+    opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+    filter 0.4s ease;
+  will-change: opacity, transform;
 }
 
 .hero-showcase.is-fading .showcase-slide {
   opacity: 0;
-  transform: translateY(4px);
+  transform: translateY(8px) scale(0.985);
+  filter: blur(2px);
 }
 
 .showcase-dots {

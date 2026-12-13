@@ -337,12 +337,16 @@ function renderHeroSlide(animate = false) {
           : ""
       }
     `;
-    box.classList.remove("is-fading");
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        box.classList.remove("is-fading");
+      });
+    });
   };
 
   if (animate) {
     box.classList.add("is-fading");
-    setTimeout(renderContent, 200);
+    setTimeout(renderContent, 380);
   } else {
     renderContent();
   }
@@ -470,7 +474,10 @@ function renderGrid() {
   const sub = $("#catalog-subtitle");
 
   const total = state.filtered.length;
-  sub.textContent = `Знайдено ${nf.format(total)} товарів`;
+  const q = state.search.trim();
+  sub.textContent = q
+    ? `Результати за запитом «${q}» · знайдено ${nf.format(total)} товарів`
+    : `Знайдено ${nf.format(total)} товарів`;
 
   if (!total) {
     grid.innerHTML = "";
@@ -1096,15 +1103,37 @@ function bindEvents() {
   };
 
   let searchTimer = null;
+  const scrollToCatalog = () => {
+    const cat = $("#catalog");
+    if (!cat) return;
+    const rect = cat.getBoundingClientRect();
+    if (rect.top > 180 || rect.top < -200) {
+      cat.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  };
   const onSearch = (val) => {
     state.search = val;
     if ($("#search-input").value !== val) $("#search-input").value = val;
     if ($("#mobile-search-input").value !== val) $("#mobile-search-input").value = val;
     clearTimeout(searchTimer);
-    searchTimer = setTimeout(() => applyFilters(true), 150);
+    searchTimer = setTimeout(() => {
+      applyFilters(true);
+      if (val.trim()) scrollToCatalog();
+    }, 180);
+  };
+  const onSearchKey = (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      clearTimeout(searchTimer);
+      applyFilters(true);
+      scrollToCatalog();
+      $("#mobile-search-bar").hidden = true;
+    }
   };
   $("#search-input").addEventListener("input", (e) => onSearch(e.target.value));
   $("#mobile-search-input").addEventListener("input", (e) => onSearch(e.target.value));
+  $("#search-input").addEventListener("keydown", onSearchKey);
+  $("#mobile-search-input").addEventListener("keydown", onSearchKey);
 
   $("#sort-select").addEventListener("change", (e) => {
     state.sort = e.target.value;
