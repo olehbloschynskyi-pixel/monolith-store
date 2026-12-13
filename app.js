@@ -905,6 +905,7 @@ function openCheckoutModal() {
 
   const form = $("#checkout-form");
   bindPhoneMask(form.querySelector(".ua-phone"));
+  bindFullNameMask(form.elements.name);
   if (state.profile) {
     if (state.profile.full_name) form.elements.name.value = state.profile.full_name;
     if (state.profile.phone) form.elements.phone.value = formatUaPhone(state.profile.phone);
@@ -1174,9 +1175,30 @@ function openAccountModal(defaultTab = "login") {
   }
 }
 
+function formatFullName(raw) {
+  const cleaned = String(raw || "").replace(/[^A-Za-zА-Яа-яІіЇїЄєҐґ'\-\s]/g, "");
+  const hasTrailingSpace = /\s$/.test(cleaned);
+  const parts = cleaned.trim().split(/\s+/).filter(Boolean).slice(0, 2);
+  const capped = parts.map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase());
+  if (parts.length === 1 && hasTrailingSpace) return capped[0] + " ";
+  return capped.join(" ");
+}
+
+function bindFullNameMask(input) {
+  if (!input) return;
+  input.addEventListener("input", () => {
+    const pos = input.selectionStart;
+    const formatted = formatFullName(input.value);
+    if (input.value !== formatted) {
+      input.value = formatted;
+      if (pos != null) input.setSelectionRange(Math.min(pos, formatted.length), Math.min(pos, formatted.length));
+    }
+  });
+}
+
 function isValidFullName(val) {
   const parts = String(val || "").trim().split(/\s+/).filter(Boolean);
-  if (parts.length < 2) return false;
+  if (parts.length !== 2) return false;
   const wordRe = /^[A-Za-zА-Яа-яІіЇїЄєҐґ'-]{2,30}$/;
   return parts.every((w) => wordRe.test(w));
 }
@@ -1243,6 +1265,8 @@ function renderAuthModal(mode = "login") {
   $$("#account-modal [data-auth-tab]").forEach((b) => {
     b.onclick = () => renderAuthModal(b.dataset.authTab);
   });
+
+  if (isReg) bindFullNameMask($("#auth-form")?.elements.name);
 
   $("#auth-form").onsubmit = async (e) => {
     e.preventDefault();
@@ -1363,6 +1387,7 @@ async function renderCabinetModal(tab = "profile") {
       </form>
     `;
     bindPhoneMask(box.querySelector(".ua-phone"));
+    bindFullNameMask(box.querySelector('input[name="full_name"]'));
     const confirmBox = $("#phone-confirm-box");
     const confirmText = $("#phone-confirm-text");
     const saveBtn = $("#profile-save-btn");
@@ -1601,6 +1626,7 @@ function bindEvents() {
   const contactForm = $("#contact-form");
   if (contactForm) {
     bindPhoneMask(contactForm.querySelector(".ua-phone"));
+    bindFullNameMask(contactForm.elements.name);
     contactForm.onsubmit = async (e) => {
       e.preventDefault();
       const fd = new FormData(contactForm);
