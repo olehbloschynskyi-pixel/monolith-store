@@ -1196,6 +1196,10 @@ function bindFullNameMask(input) {
   });
 }
 
+function isValidEmail(val) {
+  return /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(String(val || "").trim());
+}
+
 function isValidFullName(val) {
   const parts = String(val || "").trim().split(/\s+/).filter(Boolean);
   if (parts.length !== 2) return false;
@@ -1244,7 +1248,6 @@ function renderAuthModal(mode = "login") {
           isReg
             ? `<label class="field-label">Ім'я та прізвище *
                  <input class="field-input" name="name" required minlength="5" maxlength="60" placeholder="Олександр Коваленко">
-                 <small style="font-weight:400;color:var(--ink-muted)">Формат: Ім'я Прізвище (два слова)</small>
                </label>`
             : ""
         }
@@ -1275,6 +1278,12 @@ function renderAuthModal(mode = "login") {
     const email = String(fd.get("email") || "").trim();
     const password = String(fd.get("password") || "");
     const fullName = String(fd.get("name") || "").trim();
+
+    if (!isValidEmail(email)) {
+      toast("Введіть коректний Email (напр. name@gmail.com)");
+      form.elements.email?.focus();
+      return;
+    }
 
     if (isReg) {
       const cd = getSignupCooldownLeft();
@@ -1631,9 +1640,15 @@ function bindEvents() {
       e.preventDefault();
       const fd = new FormData(contactForm);
       const phone = String(fd.get("phone") || "");
+      const email = String(fd.get("email") || "").trim();
       if (!isValidUaPhone(phone)) {
         toast("Введіть коректний український номер (+380 XX XXX-XX-XX)");
         contactForm.querySelector(".ua-phone")?.focus();
+        return;
+      }
+      if (email && !isValidEmail(email)) {
+        toast("Введіть коректний Email (напр. name@gmail.com)");
+        contactForm.elements.email?.focus();
         return;
       }
       try {
