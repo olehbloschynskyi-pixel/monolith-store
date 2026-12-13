@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="uk" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>MONOLITH — Мобільні аксесуари · Україна</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg?v=1">
+  <meta name="description" content="Магазин мобільних аксесуарів в Україні. Доставка Новою Поштою по всій країні.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css?v=13">
+</head>
+<body>
+  <!-- Анімований архітектурний фон (плісе + м'яке світло) -->
+  <div class="bg-stage" aria-hidden="true">
+    <div class="bg-flutes"></div>
+    <div class="bg-orb bg-orb-1"></div>
+    <div class="bg-orb bg-orb-2"></div>
+    <div class="bg-noise"></div>
+  </div>
+
+  <!-- Основний контейнер у стилі editorial-фрейму -->
+  <div class="page-shell">
+    <!-- Шапка -->
+    <header class="header" id="header">
+      <div class="header-inner">
+        <a href="#top" class="logo" id="logo-home" aria-label="На головну">
+          <span class="logo-mark" aria-hidden="true">
+            <svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 21V7l5.5 7L14 9l4.5 5L24 7v14"/>
+            </svg>
+          </span>
+          <span class="logo-name">MONOLITH</span>
+        </a>
+
+        <nav class="nav-links" aria-label="Основна навігація">
+          <a href="#catalog" class="nav-link">Каталог</a>
+          <a href="#benefits" class="nav-link">Доставка по Україні</a>
+          <a href="#contacts" class="nav-link">Контакти</a>
+        </nav>
+
+        <div class="header-search">
+          <svg class="search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <circle cx="11" cy="11" r="7"/>
+            <path d="M20 20l-3.8-3.8" stroke-linecap="round"/>
+          </svg>
+          <input id="search-input" type="search" placeholder="Пошук аксесуарів та брендів…" autocomplete="off">
+        </div>
+
+        <div class="header-actions">
+          <button class="icon-btn" id="mobile-search-btn" aria-label="Пошук" title="Пошук">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <circle cx="11" cy="11" r="7"/>
+              <path d="M20 20l-3.8-3.8" stroke-linecap="round"/>
+            </svg>
+          </button>
+
+          <button class="icon-btn" id="theme-toggle" aria-label="Змінити тему" title="Світла / Темна тема">
+            <svg class="ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+              <circle cx="12" cy="12" r="4"/>
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+            </svg>
+            <svg class="ico-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+            </svg>
+          </button>
+
+          <button class="cart-btn" id="cart-open" aria-label="Кошик">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M6 8h12l-1 12H7L6 8z"/>
+              <path d="M9 8V6a3 3 0 0 1 6 0v2"/>
+            </svg>
+            <span class="cart-count" id="cart-count">0</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Мобільний пошук -->
+      <div class="mobile-search-bar" id="mobile-search-bar" hidden>
+        <div class="mobile-search-inner">
+          <svg class="search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <circle cx="11" cy="11" r="7"/>
+            <path d="M20 20l-3.8-3.8" stroke-linecap="round"/>
+          </svg>
+          <input id="mobile-search-input" type="search" placeholder="Пошук аксесуарів та брендів…" autocomplete="off">
+          <button class="mobile-search-close" id="mobile-search-close" aria-label="Закрити">✕</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Hero у стилі референсу -->
+    <section class="hero" id="top">
+      <div class="hero-card">
+        <div class="hero-copy">
+          <div class="hero-eyebrow">
+            <span class="ua-dot" aria-hidden="true"></span>
+            <span>Україна · Доставка Новою Поштою 1–2 дні</span>
+          </div>
+          <h1 class="hero-title">
+            <strong>Мобільні</strong>
+            <span>аксесуари</span>
+          </h1>
+          <p class="hero-lead">
+            Зарядні пристрої, кабелі, чохли, повербанки та комплектуючі з перевіреною наявністю та актуальними цінами в гривні.
+          </p>
+          <div class="hero-cta-row">
+            <a href="#catalog" class="btn btn-primary">
+              <span>Перейти до каталогу</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+            </a>
+            <div class="hero-pill" id="hero-count-pill">
+              <span class="star">✳</span>
+              <span id="hero-total-text">Завантаження каталогу…</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="hero-showcase" id="hero-showcase" aria-label="Вибраний товар">
+          <div class="showcase-skeleton"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Каталог -->
+    <main class="catalog-section" id="catalog">
+      <div class="catalog-head">
+        <div>
+          <h2 class="section-heading">Каталог</h2>
+          <p class="section-sub" id="catalog-subtitle">Обирайте серед актуального асортименту</p>
+        </div>
+
+        <div class="catalog-controls">
+          <label class="toggle-chip" title="Показувати лише товари в наявності">
+            <input type="checkbox" id="filter-available" checked>
+            <span>В наявності</span>
+          </label>
+
+          <select id="sort-select" class="select-control" aria-label="Сортування">
+            <option value="featured">За замовчуванням</option>
+            <option value="price_asc">Спочатку дешевші</option>
+            <option value="price_desc">Спочатку дорожчі</option>
+            <option value="name">За назвою (А–Я)</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Категорії -->
+      <div class="category-nav">
+        <button class="cat-arrow" id="cat-prev" type="button" aria-label="Прокрутити категорії вліво">‹</button>
+        <div class="category-bar" id="category-bar" role="tablist" aria-label="Категорії товарів"></div>
+        <button class="cat-arrow" id="cat-next" type="button" aria-label="Прокрутити категорії вправо">›</button>
+      </div>
+
+      <!-- Сітка товарів -->
+      <div class="product-grid" id="product-grid"></div>
+
+      <!-- Порожній стан -->
+      <div class="empty-state" id="empty-state" hidden>
+        <div class="empty-ico">○</div>
+        <h3>Нічого не знайдено</h3>
+        <p>Спробуйте змінити запит або скинути фільтри.</p>
+        <button class="btn btn-ghost" id="reset-filters">Скинути фільтри</button>
+      </div>
+
+      <!-- Пагінація / Показати ще -->
+      <div class="load-more-wrap" id="load-more-wrap" hidden>
+        <button class="btn btn-ghost" id="load-more-btn">Показати ще товари</button>
+        <span class="load-more-meta" id="load-more-meta"></span>
+      </div>
+    </main>
+
+    <!-- Доставка та оплата по Україні -->
+    <section class="benefits-section" id="benefits">
+      <div class="benefits-card-wrap">
+        <div class="benefits-head">
+          <span class="contacts-eyebrow">УКРАЇНА · ШВИДКА ВІДПРАВКА</span>
+          <h2 class="section-heading">Доставка та оплата по Україні</h2>
+          <p class="section-sub">Працюємо 24/7 — відправляємо замовлення щодня по всій країні.</p>
+        </div>
+
+        <div class="benefits">
+          <div class="benefit-card">
+            <span class="benefit-num">01 · ДОСТАВКА</span>
+            <h3>Нова Пошта</h3>
+            <p>У відділення, поштомат або кур'єром до дверей. Термін доставки 1–2 дні по всій Україні за тарифами перевізника.</p>
+          </div>
+          <div class="benefit-card">
+            <span class="benefit-num">02 · ДОСТАВКА</span>
+            <h3>Укрпошта Експрес</h3>
+            <p>Доставка у будь-який населений пункт України за вигідними тарифами. Відправлення щодня з трек-номером для відстеження.</p>
+          </div>
+          <div class="benefit-card">
+            <span class="benefit-num">03 · ОПЛАТА</span>
+            <h3>Зручні способи оплати</h3>
+            <p>Післяплата при отриманні (накладений платіж), оплата карткою Monobank / Приват24 або за офіційними реквізитами ФОП (IBAN).</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Контакти -->
+    <section class="contacts-section" id="contacts">
+      <div class="contacts-card">
+        <div class="contacts-head">
+          <span class="contacts-eyebrow">MONOLITH</span>
+          <h2 class="section-heading">Контакти</h2>
+          <p class="section-sub">Зв'яжіться з нами для консультації, замовлення або підбору аксесуарів.</p>
+        </div>
+
+        <div class="contacts-grid">
+          <div class="contacts-info">
+            <h3>Зв'язатись з нами</h3>
+            <p>Є питання або хочете зробити оптове замовлення? Напишіть нам або зателефонуйте!</p>
+
+            <div class="contact-list">
+              <a href="tel:+380683313339" class="contact-link">
+                <span class="contact-ico" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>
+                  </svg>
+                </span>
+                <span>068-331-33-39</span>
+              </a>
+
+              <a href="mailto:bkparfume@ukr.net" class="contact-link">
+                <span class="contact-ico" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="2" y="4" width="20" height="16" rx="2"/>
+                    <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>
+                  </svg>
+                </span>
+                <span>bkparfume@ukr.net</span>
+              </a>
+              <div class="contact-link">
+                <span class="contact-ico" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="10"/>
+                    <path d="M12 6v6l4 2"/>
+                  </svg>
+                </span>
+                <span>Графік роботи: 24/7</span>
+              </div>
+            </div>
+          </div>
+
+          <form class="contact-form" id="contact-form">
+            <input class="field-input" type="text" name="name" required minlength="2" maxlength="60" placeholder="Ваше ім'я *">
+            <input class="field-input ua-phone" type="tel" name="phone" required maxlength="19" placeholder="+380 (__) ___-__-__ *">
+            <input class="field-input" type="email" name="email" maxlength="80" placeholder="Email">
+            <textarea class="field-input contact-textarea" name="message" rows="4" maxlength="1000" placeholder="Повідомлення"></textarea>
+            <button type="submit" class="btn btn-primary btn-full">Надіслати</button>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- Футер -->
+    <footer class="footer" id="footer">
+      <div class="footer-inner">
+        <div class="footer-brand">
+          <span class="logo-name">MONOLITH</span>
+          <p>Мобільні аксесуари · Україна</p>
+        </div>
+        <div class="footer-meta">
+          <a href="tel:+380683313339">068-331-33-39</a>
+          <span>·</span>
+          <a href="mailto:bkparfume@ukr.net">bkparfume@ukr.net</a>
+          <span>·</span>
+          <span>Графік роботи: 24/7</span>
+          <span>·</span>
+          <span>© 2026 MONOLITH</span>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Модальне вікно товару -->
+  <div class="backdrop" id="product-backdrop" hidden>
+    <div class="modal product-modal" id="product-modal" role="dialog" aria-modal="true"></div>
+  </div>
+
+  <!-- Бокова панель кошика -->
+  <div class="drawer-backdrop" id="cart-backdrop" hidden>
+    <aside class="cart-drawer" id="cart-drawer" role="dialog" aria-modal="true" aria-label="Кошик">
+      <div class="drawer-head">
+        <h2>Кошик <span class="drawer-count" id="drawer-count">0</span></h2>
+        <button class="icon-btn" id="cart-close" aria-label="Закрити">✕</button>
+      </div>
+      <div class="drawer-body" id="cart-items"></div>
+      <div class="drawer-foot" id="cart-foot">
+        <div class="cart-total-row">
+          <span>Разом</span>
+          <strong id="cart-total">0 ₴</strong>
+        </div>
+        <button class="btn btn-primary btn-full" id="checkout-open">Оформити замовлення</button>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Модальне вікно оформлення замовлення (Україна) -->
+  <div class="backdrop" id="checkout-backdrop" hidden>
+    <div class="modal checkout-modal" id="checkout-modal" role="dialog" aria-modal="true"></div>
+  </div>
+
+  <!-- Тост -->
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="app.js?v=15"></script>
+</body>
+</html>

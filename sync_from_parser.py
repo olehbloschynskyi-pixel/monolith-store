@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""Синхронізація каталогу сайту з базою даних парсера поставщиків."""
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+
+DB_PATH = os.path.expanduser("~/Desktop/парсер поставщиков /data/products.db")
+OUT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "catalog.json")
+
+
+def sync() -> None:
+    if not os.path.isfile(DB_PATH):
+        raise FileNotFoundError(f"Базу парсера не знайдено: {DB_PATH}")
+    os.makedirs(os.path.dirname(OUT_PATH), exist_ok=True)
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    rows = conn.execute(
+        """
+        SELECT supplier, sku, name, url, category, category_group, category_slug,
+               brand, price, price_min, price_max, currency, availability,
+               description, images
+        FROM products
+        ORDER BY (price IS NULL), name COLLATE NOCASE ASC
+        """
+    ).fetchall()
+
+    products = []
+    cat_counts: dict[str, dict] = {}
+    for r in rows:
+        imgs = [x.strip() for x in (r["images"] or "").split(";") if x.strip()]
+        slug = r["category_slug"] or "other"
+        group = r["category_group"] or "Інше"
+        if slug not in cat_counts:
+            cat_counts[slug] = {"slug": slug, "title": group, "count": 0}
+        cat_counts[slug]["count"] += 1
+        products.append(
+            {
+                "id": f"{r['supplier']}:{r['sku']}",
+                "supplier": r["supplier"],
+                "sku": r["sku"],
+                "name": r["name"] or "",
+                "category": group,
+                "category_slug": slug,
+                "brand": r["brand"] or "",
+                "price": r["price"],
+                "currency": "UAH",
+                "availability": r["availability"] or "В наявності",
+                "description": r["description"] or "",
+                "images": imgs[:6],
+            }
+        )
+
+    categories = sorted(cat_counts.values(), key=lambda c: -c["count"])
+    with open(OUT_PATH, "w", encoding="utf-8") as fh:
+        json.dump(
+            {"total": len(products), "categories": categories, "products": products},
+            fh,
+            ensure_ascii=False,
+        )
+    print(f"Оновлено: {len(products)} товарів у {OUT_PATH}")
+
+
+if __name__ == "__main__":
+    sync()

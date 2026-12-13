@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+.DS_Store
+data/u2net.onnx
+data/img_cache/
+data/img_clean/
+bgremove
+bgremove.swift
