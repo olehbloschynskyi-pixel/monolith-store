@@ -1227,7 +1227,10 @@ function renderAuthModal(mode = "login") {
         const { data, error } = await sb.auth.signUp({
           email,
           password,
-          options: { data: { full_name: fullName } },
+          options: {
+            emailRedirectTo: window.location.origin + window.location.pathname,
+            data: { full_name: fullName },
+          },
         });
         if (error) throw error;
         if (data.user) {
@@ -1295,14 +1298,6 @@ async function renderCabinetModal(tab = "profile") {
           Телефон
           <input class="field-input ua-phone" name="phone" type="tel" maxlength="19" value="${esc(formatUaPhone(prof.phone || ""))}" placeholder="+380 (__) ___-__-__">
         </label>
-        <label class="field-label">
-          Місто (Нова Пошта)
-          <input class="field-input" name="city" maxlength="60" value="${esc(prof.city || "")}" placeholder="Київ, Харків, Львів…">
-        </label>
-        <label class="field-label">
-          Відділення / поштомат
-          <input class="field-input" name="branch" maxlength="140" value="${esc(prof.branch || "")}" placeholder="Відділення №1">
-        </label>
         <button type="submit" class="btn btn-primary btn-full">Зберегти профіль</button>
         <button type="button" class="btn btn-ghost btn-full" id="logout-btn">Вийти з акаунту</button>
       </form>
@@ -1315,8 +1310,6 @@ async function renderCabinetModal(tab = "profile") {
         id: state.user.id,
         full_name: String(fd.get("full_name") || "").trim(),
         phone: String(fd.get("phone") || "").trim(),
-        city: String(fd.get("city") || "").trim(),
-        branch: String(fd.get("branch") || "").trim(),
         updated_at: new Date().toISOString(),
       };
       const { error } = await sb.from("profiles").upsert(updated);
