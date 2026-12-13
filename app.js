@@ -128,6 +128,7 @@ function addToCart(productId, qty = 1) {
       id: product.id,
       name: product.name,
       price: product.price || 0,
+      cost_price: product.cost_price || 0,
       image: product.images?.[0] || "",
       sku: product.sku,
       qty,
@@ -750,15 +751,27 @@ async function submitOrder(payload) {
     "━━━━━━━━━━━━━━━━━━━━",
     `📦 <b>Товари (${totalQty} шт.)</b>`,
   ];
+  let totalCost = 0;
   (payload.items || []).forEach((it, idx) => {
     const qty = Number(it.qty) || 1;
     const price = Math.round(Number(it.price) || 0);
+    const cost = Math.round(Number(it.cost_price) || 0);
     const sub = price * qty;
+    totalCost += cost * qty;
     lines.push(`${idx + 1}. <b>${escTg(it.name)}</b>`);
-    lines.push(`   ${qty} шт × ${nf.format(price)} ₴ = <b>${nf.format(sub)} ₴</b>${it.sku ? `  |  SKU: <code>${escTg(it.sku)}</code>` : ""}`);
+    let meta = `   ${qty} шт × ${nf.format(price)} ₴ = <b>${nf.format(sub)} ₴</b>`;
+    if (cost > 0) meta += `  <i>(закуп: ${nf.format(cost * qty)} ₴)</i>`;
+    if (it.sku) meta += `  |  SKU: <code>${escTg(it.sku)}</code>`;
+    lines.push(meta);
   });
+  const totalRetail = Math.round(Number(payload.total) || 0);
   lines.push("━━━━━━━━━━━━━━━━━━━━");
-  lines.push(`💰 <b>РАЗОМ ДО СПЛАТИ: ${nf.format(Math.round(Number(payload.total) || 0))} ₴</b>`);
+  lines.push(`💰 <b>Клієнт платить: ${nf.format(totalRetail)} ₴</b>`);
+  if (totalCost > 0) {
+    const profit = totalRetail - totalCost;
+    lines.push(`📦 <b>Закупка (постачальник):</b> ${nf.format(totalCost)} ₴`);
+    lines.push(`📈 <b>Чистий прибуток: +${nf.format(profit)} ₴</b>`);
+  }
   await sendTelegramDirect(lines.join("\n"));
 }
 

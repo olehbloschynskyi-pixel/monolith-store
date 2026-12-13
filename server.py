@@ -187,19 +187,28 @@ class StoreHandler(SimpleHTTPRequestHandler):
                     "━━━━━━━━━━━━━━━━━━━━",
                     f"📦 <b>Товари ({total_qty} шт.)</b>",
                 ]
+                total_cost = 0.0
                 for idx, it in enumerate(items, 1):
                     qty = int(it.get("qty") or 1)
                     price = float(it.get("price") or 0)
+                    cost = float(it.get("cost_price") or 0)
                     sub = price * qty
+                    total_cost += cost * qty
                     sku = it.get("sku") or ""
                     lines.append(f"{idx}. <b>{_esc_html(it.get('name'))}</b>")
                     meta = f"   {qty} шт × {_fmt_uah(price)} = <b>{_fmt_uah(sub)}</b>"
+                    if cost > 0:
+                        meta += f"  <i>(закуп: {_fmt_uah(cost * qty)})</i>"
                     if sku:
                         meta += f"  |  SKU: <code>{_esc_html(sku)}</code>"
                     lines.append(meta)
 
                 lines.append("━━━━━━━━━━━━━━━━━━━━")
-                lines.append(f"💰 <b>РАЗОМ ДО СПЛАТИ: {_fmt_uah(total)}</b>")
+                lines.append(f"💰 <b>Клієнт платить: {_fmt_uah(total)}</b>")
+                if total_cost > 0:
+                    profit = total - total_cost
+                    lines.append(f"📦 <b>Закупка (постачальник):</b> {_fmt_uah(total_cost)}")
+                    lines.append(f"📈 <b>Чистий прибуток: +{_fmt_uah(profit)}</b>")
 
                 _send_telegram("\n".join(lines))
                 self._send_json(200, {"ok": True})
