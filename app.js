@@ -164,18 +164,118 @@ function isInStock(p) {
   return availMeta(p.availability).label !== "Немає";
 }
 
+/* ---------- Розумний пошук (кирилиця ↔ латиниця + синоніми) ---------- */
+const SEARCH_SYNONYMS = {
+  айфон: ["iphone"],
+  іфон: ["iphone"],
+  про: ["pro"],
+  макс: ["max"],
+  плюс: ["plus"],
+  міні: ["mini"],
+  мини: ["mini"],
+  ультра: ["ultra"],
+  ейр: ["air"],
+  эйр: ["air"],
+  аир: ["air"],
+  самсунг: ["samsung"],
+  гелакси: ["galaxy"],
+  гелаксі: ["galaxy"],
+  галакси: ["galaxy"],
+  сяоми: ["xiaomi"],
+  сяомі: ["xiaomi"],
+  ксяоми: ["xiaomi"],
+  ксяомі: ["xiaomi"],
+  редми: ["redmi"],
+  редмі: ["redmi"],
+  поко: ["poco"],
+  реалми: ["realme"],
+  реалмі: ["realme"],
+  пиксель: ["pixel"],
+  піксель: ["pixel"],
+  хуавей: ["huawei"],
+  онор: ["honor"],
+  хонор: ["honor"],
+  моторола: ["motorola", "moto"],
+  оппо: ["oppo"],
+  виво: ["vivo"],
+  віво: ["vivo"],
+  ванплас: ["oneplus"],
+  хоко: ["hoco"],
+  басеус: ["baseus"],
+  борофон: ["borofone"],
+  бенкс: ["benks"],
+  магсейф: ["magsafe"],
+  магсейв: ["magsafe"],
+  тайпси: ["type-c", "typec", "usb-c"],
+  тайпсі: ["type-c", "typec", "usb-c"],
+  лайтнинг: ["lightning"],
+  лайтнінг: ["lightning"],
+  аирподс: ["airpods"],
+  ейрподс: ["airpods"],
+  эйрподс: ["airpods"],
+  аиртаг: ["airtag"],
+  ейртаг: ["airtag"],
+  эпл: ["apple"],
+  епл: ["apple"],
+  вотч: ["watch"],
+  воч: ["watch"],
+  повербанк: ["powerbank", "power bank"],
+  павербанк: ["powerbank", "power bank"],
+  блютуз: ["bluetooth"],
+  блютус: ["bluetooth"],
+  лед: ["led"],
+  ргб: ["rgb"],
+  с: ["s", "c"],
+  а: ["a"],
+};
+
+const CYR_TO_LAT = {
+  а: "a", б: "b", в: "v", г: "g", ґ: "g", д: "d", е: "e", є: "e", ё: "e",
+  ж: "zh", з: "z", и: "i", і: "i", ї: "i", й: "y", к: "k", л: "l", м: "m",
+  н: "n", о: "o", п: "p", р: "r", с: "s", т: "t", у: "u", ф: "f", х: "h",
+  ц: "c", ч: "ch", ш: "sh", щ: "shch", ь: "", ъ: "", ы: "y", э: "e",
+  ю: "yu", я: "ya",
+};
+
+function translitToLat(str) {
+  let out = "";
+  for (const ch of str) out += CYR_TO_LAT[ch] ?? ch;
+  return out;
+}
+
+function tokenVariants(token) {
+  const set = new Set([token]);
+  if (SEARCH_SYNONYMS[token]) {
+    for (const s of SEARCH_SYNONYMS[token]) set.add(s);
+  }
+  // Для комбінацій типу "с24", "а55", "м3" (кирилична літера + цифри)
+  const letterNum = token.match(/^([а-яіїєґ])(\d+.*)$/);
+  if (letterNum) {
+    const lat = CYR_TO_LAT[letterNum[1]];
+    if (lat) set.add(lat + letterNum[2]);
+  }
+  const tr = translitToLat(token);
+  if (tr && tr !== token) set.add(tr);
+  return Array.from(set);
+}
+
 /* ---------- Filtering & Sorting ---------- */
 function applyFilters(resetPage = true) {
   if (resetPage) state.visibleCount = PAGE_SIZE;
-  const tokens = state.search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const tokenGroups = state.search
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map(tokenVariants);
 
   let list = state.allProducts.filter((p) => {
     if (state.onlyAvailable && !isInStock(p)) return false;
     if (state.category !== "all" && p.category_slug !== state.category) return false;
-    if (tokens.length) {
+    if (tokenGroups.length) {
       const hay = `${p.name} ${p.brand} ${p.sku} ${p.category}`.toLowerCase();
-      for (const t of tokens) {
-        if (!hay.includes(t)) return false;
+      for (const variants of tokenGroups) {
+        if (!variants.some((v) => hay.includes(v))) return false;
       }
     }
     return true;
