@@ -182,7 +182,7 @@ function reconcileCart() {
   }
 }
 
-function addToCart(productId, qty = 1) {
+function addToCart(productId, qty = 1, customImage = null, variantNote = "") {
   const product = state.allProducts.find((p) => p.id === productId);
   if (!product) return;
   if (!isInStock(product)) {
@@ -193,17 +193,19 @@ function addToCart(productId, qty = 1) {
     askManagerAboutProduct(product);
     return;
   }
-  const existing = state.cart.find((c) => c.id === productId);
+  const cartKey = variantNote ? `${product.id}#${variantNote}` : product.id;
+  const existing = state.cart.find((c) => (c.cartKey || c.id) === cartKey);
   if (existing) {
     existing.qty = Math.min(99, existing.qty + qty);
   } else {
     state.cart.push({
       id: product.id,
+      cartKey,
       supplier: product.supplier || "",
-      name: product.name,
+      name: variantNote ? `${product.name} (${variantNote})` : product.name,
       price: Number(product.price),
       cost_price: Number(product.cost_price) || 0,
-      image: product.images?.[0] || "",
+      image: customImage || product.images?.[0] || "",
       sku: product.sku,
       qty: Math.min(99, Math.max(1, qty)),
     });
@@ -212,12 +214,12 @@ function addToCart(productId, qty = 1) {
   toast("Додано в кошик");
 }
 
-function updateCartQty(productId, delta) {
-  const item = state.cart.find((c) => c.id === productId);
+function updateCartQty(cartKey, delta) {
+  const item = state.cart.find((c) => (c.cartKey || c.id) === cartKey);
   if (!item) return;
   item.qty += delta;
   if (item.qty <= 0) {
-    state.cart = state.cart.filter((c) => c.id !== productId);
+    state.cart = state.cart.filter((c) => (c.cartKey || c.id) !== cartKey);
   }
   saveCart();
   renderCartDrawer();
@@ -687,6 +689,75 @@ function cardHTML(p) {
     </article>`;
 }
 
+/* ---------- Палітра кольорів (групування варіантів) ---------- */
+const COLOR_HEX_MAP = [
+  [/black|чорн|черн|midnight|graphite|графіт|графит|obsidian|space\s*gray/i, "#1c1c20"],
+  [/white|біл|бел|starlight|cream|крем|ivory|молочн/i, "#f4f4f2"],
+  [/dark\s*blue|navy|темно[\s-]*син/i, "#1e3a5f"],
+  [/sierra\s*blue|light\s*blue|sky|блакит|голуб|ice/i, "#7aa7d2"],
+  [/blue|син/i, "#2563eb"],
+  [/deep\s*purple|темно[\s-]*фіолет|plum|слив/i, "#4c1d95"],
+  [/purple|violet|lavender|lilac|фіолет|фиолет|лаванд|бузк/i, "#8b5cf6"],
+  [/dark\s*green|pine|forest|alpine|khaki|хакі|хаки|оливк|olive/i, "#2f4f38"],
+  [/mint|м'ят|мят|бірюз|бирюз|teal|turquoise/i, "#34d399"],
+  [/green|зелен/i, "#16a34a"],
+  [/red|червон|красн|burgundy|бордо|wine|вишн|coral/i, "#dc2626"],
+  [/pink|rose|рожев|розов|peach|персик/i, "#f472b6"],
+  [/orange|помаранч|оранж|terracotta|апельсин/i, "#ea580c"],
+  [/yellow|жовт|желт|lemon|лимон/i, "#eab308"],
+  [/brown|коричн|coffee|кав|chocolate|шоколад|tan|sand|пісоч|беж|beige/i, "#8b5a2b"],
+  [/gold|золот|champagne|шампан/i, "#d4af37"],
+  [/silver|сріб|серебр/i, "#cbd5e1"],
+  [/titanium|титан|grey|gray|сір|сер/i, "#6b7280"],
+  [/clear|transparent|прозор|прозрач/i, "linear-gradient(135deg, #ffffff 45%, #e2e8f0 55%)"],
+  [/colorfull|rainbow|різнокольор|разноцвет/i, "conic-gradient(#ef4444, #eab308, #22c55e, #3b82f6, #a855f7, #ef4444)"],
+];
+
+function guessColorCss(label) {
+  for (const [re, css] of COLOR_HEX_MAP) {
+    if (re.test(label)) return css;
+  }
+  return "linear-gradient(135deg, #9ca3af, #4b5563)";
+}
+
+let colorFamilyIndex = null;
+
+function parseColorSplit(name) {
+  const m = String(name || "").match(/^(.+?)\s*[—–-]\s*([A-Za-zА-Яа-яІіЇїЄєҐґ0-9\s/]+)$/);
+  if (!m) return null;
+  const base = m[1].trim();
+  const label = m[2].trim();
+  if (!label || label.length > 28) return null;
+  return { base: base.toLowerCase(), label };
+}
+
+function getColorSiblings(product) {
+  if (!colorFamilyIndex) {
+    colorFamilyIndex = new Map();
+    for (const p of state.allProducts) {
+      const sp = parseColorSplit(p.name);
+      if (!sp) continue;
+      const key = `${p.category_slug}|${sp.base}`;
+      if (!colorFamilyIndex.has(key)) colorFamilyIndex.set(key, []);
+      colorFamilyIndex.get(key).push({ product: p, label: sp.label });
+    }
+  }
+  const sp = parseColorSplit(product.name);
+  if (!sp) return [];
+  const key = `${product.category_slug}|${sp.base}`;
+  const group = colorFamilyIndex.get(key) || [];
+  if (group.length < 2) return [];
+  // Унікальні кольори (якщо є дублі — беремо перший в наявності)
+  const seen = new Map();
+  for (const entry of group) {
+    const lk = entry.label.toLowerCase();
+    if (!seen.has(lk) || (isInStock(entry.product) && !isInStock(seen.get(lk).product))) {
+      seen.set(lk, entry);
+    }
+  }
+  return Array.from(seen.values());
+}
+
 /* ---------- Product Modal ---------- */
 function openProductModal(id) {
   const p = state.allProducts.find((item) => item.id === id);
@@ -695,6 +766,29 @@ function openProductModal(id) {
   const avail = availMeta(p.availability);
   const inStock = isInStock(p);
   const hasPrice = p.price !== null && p.price !== undefined && Number(p.price) > 0;
+  const colorSiblings = getColorSiblings(p);
+  const currentSplit = parseColorSplit(p.name);
+  let selectedImgIdx = 0;
+
+  let colorPickerHtml = "";
+  if (colorSiblings.length >= 2) {
+    const activeLabel = currentSplit ? currentSplit.label : "";
+    colorPickerHtml = `
+      <div class="color-picker-wrap">
+        <div class="color-picker-label">Колір: <strong>${esc(activeLabel)}</strong> (${colorSiblings.length})</div>
+        <div class="color-swatches">
+          ${colorSiblings
+            .map(
+              (c) => `
+            <button type="button" class="color-swatch ${c.product.id === p.id ? "active" : ""}" data-variant-id="${esc(c.product.id)}">
+              <span class="color-swatch-dot" style="background:${guessColorCss(c.label)}"></span>
+              <span>${esc(c.label)}</span>
+            </button>`
+            )
+            .join("")}
+        </div>
+      </div>`;
+  }
 
   let modalBtnHtml = `<button class="btn btn-primary btn-full" id="modal-add-btn">Додати в кошик</button>`;
   if (!inStock) {
@@ -720,10 +814,11 @@ function openProductModal(id) {
           </div>
           ${
             images.length > 1
-              ? `<div class="detail-thumbs">${images
+              ? `${colorSiblings.length < 2 ? `<div class="color-picker-label" style="margin-top:10px">Оберіть колір / фото: <strong id="detail-photo-label">Варіант 1</strong></div>` : ""}
+                 <div class="detail-thumbs">${images
                   .map(
                     (src, idx) => `
-                  <button class="detail-thumb ${idx === 0 ? "active" : ""}" data-src="${esc(src)}">
+                  <button class="detail-thumb ${idx === 0 ? "active" : ""}" data-src="${esc(src)}" data-idx="${idx}">
                     ${imgTag(src, `alt="" onerror="this.closest('.detail-thumb')?.remove()"`)}
                   </button>`
                   )
@@ -738,6 +833,7 @@ function openProductModal(id) {
           </div>
           <h3 class="detail-title">${esc(p.name)}</h3>
           <div class="detail-price">${formatPrice(p.price)}</div>
+          ${colorPickerHtml}
           <dl class="detail-specs">
             <dt>Артикул</dt><dd>${esc(p.sku)}</dd>
             <dt>Категорія</dt><dd>${esc(catTitle(p.category_slug, p.category))}</dd>
@@ -753,19 +849,32 @@ function openProductModal(id) {
   $("#product-backdrop").hidden = false;
   syncBodyScrollLock();
 
+  $$("#product-modal .color-swatch[data-variant-id]").forEach((btn) => {
+    btn.onclick = () => {
+      if (btn.dataset.variantId && btn.dataset.variantId !== p.id) {
+        openProductModal(btn.dataset.variantId);
+      }
+    };
+  });
+
   $$("#product-modal .detail-thumb").forEach((btn) => {
     btn.onclick = () => {
       $$("#product-modal .detail-thumb").forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
+      selectedImgIdx = Number(btn.dataset.idx || 0);
       const main = $("#detail-main-img");
       if (main) main.src = btn.dataset.src;
+      const lbl = $("#detail-photo-label");
+      if (lbl) lbl.textContent = `Варіант ${selectedImgIdx + 1}`;
     };
   });
 
   const addBtn = $("#modal-add-btn");
   if (addBtn) {
     addBtn.onclick = () => {
-      addToCart(p.id, 1);
+      const chosenImg = images[selectedImgIdx] || images[0] || "";
+      const note = colorSiblings.length < 2 && images.length > 1 ? `Колір/фото #${selectedImgIdx + 1}` : "";
+      addToCart(p.id, 1, chosenImg, note);
       $("#product-backdrop").hidden = true;
       syncBodyScrollLock();
     };
@@ -818,9 +927,9 @@ function renderCartDrawer() {
           <div class="cart-item-row">
             <strong>${formatPrice(item.price * item.qty)}</strong>
             <div class="qty-control">
-              <button data-qty="-1" data-id="${esc(item.id)}">−</button>
+              <button data-qty="-1" data-id="${esc(item.cartKey || item.id)}">−</button>
               <span>${item.qty}</span>
-              <button data-qty="1" data-id="${esc(item.id)}">+</button>
+              <button data-qty="1" data-id="${esc(item.cartKey || item.id)}">+</button>
             </div>
           </div>
         </div>
