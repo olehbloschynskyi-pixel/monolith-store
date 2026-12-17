@@ -1350,44 +1350,145 @@ function openCheckoutModal() {
 }
 
 /* ---------- Акаунт та авторизація (Supabase) ---------- */
+function isEmailConfirmed(user) {
+  return Boolean(user && (user.email_confirmed_at || user.confirmed_at));
+}
+
+function translateAuthError(err) {
+  const msg = String(err?.message || err || "").toLowerCase();
+  if (msg.includes("invalid login credentials")) return "Невірний Email або пароль";
+  if (msg.includes("email not confirmed")) return "Пошту ще не підтверджено. Перевірте лист на пошті";
+  if (msg.includes("user already registered") || msg.includes("already been registered")) {
+    return "Цей Email вже зареєстрований — увійдіть в акаунт";
+  }
+  if (msg.includes("rate limit") || msg.includes("for security purposes")) {
+    return "Перевищено ліміт відправки листів. Зачекайте трохи та спробуйте ще раз";
+  }
+  if (msg.includes("token has expired") || msg.includes("otp_expired") || msg.includes("invalid otp")) {
+    return "Код або посилання недійсні чи застарілі";
+  }
+  if (msg.includes("different from the old password")) {
+    return "Новий пароль має відрізнятися від старого";
+  }
+  return err?.message || "Помилка авторизації";
+}
+
+function getSiteRedirectUrl() {
+  return window.location.origin + window.location.pathname;
+}
+
 function updateAccountUI() {
   const dot = $("#account-dot");
   const btn = $("#account-btn");
   if (!dot || !btn) return;
-  dot.hidden = !state.user;
-  btn.title = state.user ? `Кабінет (${state.user.email})` : "Увійти / Реєстрація";
+  const active = isEmailConfirmed(state.user);
+  dot.hidden = !active;
+  btn.title = active ? `Кабінет (${state.user.email})` : "Увійти / Реєстрація";
+}
+
+async function ensureConfirmedProfile(user) {
+  if (!sb || !isEmailConfirmed(user)) return;
+  const metaName = user.user_metadata?.full_name || "";
+  const metaPhone = user.user_metadata?.phone || "";
+  try {
+    const { data } = await sb.from("profiles").select("*").eq("id", user.id).maybeSingle();
+    if (!data) {
+      await sb.from("profiles").upsert({
+        id: user.id,
+        full_name: metaName,
+        phone: metaPhone,
+        updated_at: new Date().toISOString(),
+      });
+    }
+  } catch {}
 }
 
 async function loadProfile() {
-  if (!sb || !state.user) {
+  if (!sb || !isEmailConfirmed(state.user)) {
     state.profile = null;
     return;
   }
+  const fallback = {
+    full_name: state.user.user_metadata?.full_name || "",
+    phone: state.user.user_metadata?.phone || "",
+    city: "",
+    branch: "",
+  };
   try {
-    const { data } = await sb.from("profiles").select("*").eq("id", state.user.id).maybeSingle();
-    state.profile = data || { full_name: state.user.user_metadata?.full_name || "", phone: "", city: "", branch: "" };
+    const { data, error } = await sb.from("profiles").select("*").eq("id", state.user.id).maybeSingle();
+    if (error || !data) {
+      state.profile = fallback;
+      return;
+    }
+    state.profile = {
+      ...fallback,
+      ...data,
+      full_name: data.full_name || fallback.full_name,
+      phone: data.phone || fallback.phone,
+    };
   } catch {
-    state.profile = null;
+    state.profile = fallback;
   }
 }
 
 async function initAuth() {
   if (!sb) return;
+  const hash = window.location.hash || "";
+  const isRecoveryHash = hash.includes("type=recovery");
+  const isSignupHash = hash.includes("type=signup") || hash.includes("access_token=");
+
   const { data } = await sb.auth.getSession();
-  state.user = data?.session?.user || null;
-  updateAccountUI();
-  if (state.user) await loadProfile();
+  const sessUser = data?.session?.user || null;
+
+  // Ніколи не пускаємо непідтверджений акаунт у сесію
+  if (sessUser && !isEmailConfirmed(sessUser) && !isRecoveryHash) {
+    await sb.auth.signOut();
+    state.user = null;
+    state.profile = null;
+    updateAccountUI();
+  } else {
+    state.user = sessUser;
+    updateAccountUI();
+    if (isEmailConfirmed(state.user)) {
+      await ensureConfirmedProfile(state.user);
+      await loadProfile();
+      if (isSignupHash && !isRecoveryHash) {
+        history.replaceState(null, "", window.location.pathname + window.location.search);
+        toast("Пошту успішно підтверджено!");
+      }
+    }
+  }
+
+  if (isRecoveryHash) {
+    $("#account-backdrop").hidden = false;
+    syncBodyScrollLock();
+    renderNewPasswordModal();
+  }
 
   sb.auth.onAuthStateChange(async (event, session) => {
-    state.user = session?.user || null;
-    updateAccountUI();
+    const u = session?.user || null;
     if (event === "PASSWORD_RECOVERY") {
+      state.user = u;
       $("#account-backdrop").hidden = false;
+      syncBodyScrollLock();
       renderNewPasswordModal();
       return;
     }
-    if (state.user) await loadProfile();
-    else state.profile = null;
+    if (u && !isEmailConfirmed(u)) {
+      // Блокуємо вхід без підтвердження пошти
+      state.user = null;
+      state.profile = null;
+      updateAccountUI();
+      return;
+    }
+    state.user = u;
+    updateAccountUI();
+    if (state.user) {
+      await ensureConfirmedProfile(state.user);
+      await loadProfile();
+    } else {
+      state.profile = null;
+    }
   });
 }
 
@@ -1404,7 +1505,7 @@ function openAccountModal(defaultTab = "login") {
     return;
   }
 
-  if (!state.user) {
+  if (!isEmailConfirmed(state.user)) {
     renderAuthModal(defaultTab);
   } else {
     renderCabinetModal(defaultTab === "orders" ? "orders" : "profile");
@@ -1466,7 +1567,7 @@ function setSignupCooldown(seconds = 60) {
   localStorage.setItem("monolith_signup_cd", String(Date.now() + seconds * 1000));
 }
 
-function renderAuthModal(mode = "login") {
+function renderAuthModal(mode = "login", prefillEmail = "") {
   const modal = $("#account-modal");
   const isReg = mode === "register";
   modal.innerHTML = `
@@ -1489,7 +1590,7 @@ function renderAuthModal(mode = "login") {
         }
         <label class="field-label">
           Email *
-          <input class="field-input" name="email" type="email" required maxlength="80" placeholder="you@example.com">
+          <input class="field-input" name="email" type="email" required maxlength="80" value="${esc(prefillEmail)}" placeholder="you@example.com">
         </label>
         <label class="field-label">
           Пароль *
@@ -1497,24 +1598,27 @@ function renderAuthModal(mode = "login") {
           ${isReg ? `<small style="font-weight:400;color:var(--ink-muted)">Мін. 8 символів, букви та цифри (спецсимволи не потрібні)</small>` : ""}
         </label>
         ${!isReg ? `<button type="button" id="forgot-pwd-btn" style="justify-self:end;border:0;background:transparent;padding:0;font-size:12.5px;font-weight:600;color:var(--ink-secondary);text-decoration:underline">Забули пароль?</button>` : ""}
-        <button type="submit" class="btn btn-primary btn-full">${isReg ? "Створити акаунт" : "Увійти"}</button>
+        <button type="submit" class="btn btn-primary btn-full">${isReg ? "Продовжити" : "Увійти"}</button>
       </form>
     </div>
   `;
 
   $$("#account-modal [data-auth-tab]").forEach((b) => {
-    b.onclick = () => renderAuthModal(b.dataset.authTab);
+    b.onclick = () => {
+      const curEmail = $("#auth-form")?.elements?.email?.value || "";
+      renderAuthModal(b.dataset.authTab, curEmail);
+    };
   });
 
   if (isReg) bindFullNameMask($("#auth-form")?.elements.name);
   const forgotBtn = $("#forgot-pwd-btn");
-  if (forgotBtn) forgotBtn.onclick = () => renderResetModal();
+  if (forgotBtn) forgotBtn.onclick = () => renderResetModal($("#auth-form")?.elements?.email?.value || "");
 
   $("#auth-form").onsubmit = async (e) => {
     e.preventDefault();
     const form = e.target;
     const fd = new FormData(form);
-    const email = String(fd.get("email") || "").trim();
+    const email = String(fd.get("email") || "").trim().toLowerCase();
     const password = String(fd.get("password") || "");
     const fullName = String(fd.get("name") || "").trim();
 
@@ -1527,7 +1631,7 @@ function renderAuthModal(mode = "login") {
     if (isReg) {
       const cd = getSignupCooldownLeft();
       if (cd > 0) {
-        toast(`Зачекайте ${cd} сек перед повторною реєстрацією`);
+        toast(`Зачекайте ${cd} сек перед повторною спробою`);
         return;
       }
       if (!isValidFullName(fullName)) {
@@ -1553,43 +1657,148 @@ function renderAuthModal(mode = "login") {
           email,
           password,
           options: {
-            emailRedirectTo: window.location.origin + window.location.pathname,
+            emailRedirectTo: getSiteRedirectUrl(),
             data: { full_name: fullName },
           },
         });
         if (error) throw error;
-        if (data.user) {
-          try {
-            await sb.from("profiles").upsert({ id: data.user.id, full_name: fullName });
-          } catch {}
+
+        // Якщо акаунт вже підтверджений у Supabase — identities буде порожнім масивом []
+        if (data.user?.identities && data.user.identities.length === 0) {
+          toast("Цей Email вже зареєстрований — увійдіть в акаунт");
+          renderAuthModal("login", email);
+          return;
         }
-        if (data.session) {
+
+        // НІКОЛИ не записуємо у profiles і не логінимо до реального підтвердження пошти!
+        if (data.session && !isEmailConfirmed(data.user)) {
+          await sb.auth.signOut();
+        }
+
+        if (data.session && isEmailConfirmed(data.user)) {
           state.user = data.user;
           updateAccountUI();
+          await ensureConfirmedProfile(data.user);
           await loadProfile();
-          toast("Акаунт створено!");
+          toast("Акаунт створено та підтверджено!");
           renderCabinetModal("profile");
         } else {
-          toast("Перевірте пошту для підтвердження акаунту");
-          $("#account-backdrop").hidden = true;
+          toast("Лист підтвердження надіслано на пошту");
+          renderVerifyEmailModal(email, fullName);
         }
       } else {
         const { data, error } = await sb.auth.signInWithPassword({ email, password });
-        if (error) throw error;
+        if (error) {
+          if (String(error.message || "").toLowerCase().includes("email not confirmed")) {
+            toast("Підтвердіть Email, щоб активувати акаунт");
+            renderVerifyEmailModal(email);
+            return;
+          }
+          throw error;
+        }
+        if (!isEmailConfirmed(data.user)) {
+          await sb.auth.signOut();
+          toast("Спочатку підтвердіть вашу пошту");
+          renderVerifyEmailModal(email);
+          return;
+        }
         state.user = data.user;
         updateAccountUI();
+        await ensureConfirmedProfile(data.user);
         await loadProfile();
         toast("Вітаємо!");
         renderCabinetModal("profile");
       }
     } catch (err) {
-      toast(err.message || "Помилка авторизації");
+      toast(translateAuthError(err));
       btn.disabled = false;
     }
   };
 }
 
-function renderResetModal() {
+function renderVerifyEmailModal(email, fullName = "") {
+  const modal = $("#account-modal");
+  modal.innerHTML = `
+    <div class="modal-head">
+      <h2>Підтвердження пошти</h2>
+      <button class="icon-btn" data-close-account aria-label="Закрити">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="checkout-note" style="margin-bottom:16px">
+        Ми надіслали лист на <strong>${esc(email)}</strong>.<br>
+        Перейдіть за посиланням у листі (або введіть код із листа нижче). До підтвердження пошти акаунт у базу не записується.
+      </div>
+      <form id="verify-otp-form" class="form-grid" autocomplete="off">
+        <label class="field-label">
+          Код із листа (якщо прийшов код)
+          <input class="field-input" name="code" inputmode="numeric" maxlength="8" placeholder="6-значний код">
+        </label>
+        <button type="submit" class="btn btn-primary btn-full">Підтвердити код</button>
+      </form>
+      <div style="display:grid;gap:8px;margin-top:10px">
+        <button type="button" class="btn btn-ghost btn-full" id="verify-go-login">Я перейшов за посиланням → Увійти</button>
+        <button type="button" class="btn btn-ghost btn-full" id="verify-resend">Надіслати лист ще раз</button>
+        <button type="button" id="verify-change-email" style="border:0;background:transparent;padding:6px;font-size:12.5px;color:var(--ink-secondary);text-decoration:underline">Вказати інший Email</button>
+      </div>
+    </div>
+  `;
+
+  $("#verify-go-login").onclick = () => renderAuthModal("login", email);
+  $("#verify-change-email").onclick = () => renderAuthModal("register", "");
+
+  $("#verify-resend").onclick = async () => {
+    const cd = getSignupCooldownLeft();
+    if (cd > 0) {
+      toast(`Зачекайте ${cd} сек перед повторною відправкою`);
+      return;
+    }
+    const btn = $("#verify-resend");
+    btn.disabled = true;
+    setSignupCooldown(10);
+    try {
+      const { error } = await sb.auth.resend({
+        type: "signup",
+        email,
+        options: { emailRedirectTo: getSiteRedirectUrl() },
+      });
+      if (error) throw error;
+      toast("Лист підтвердження надіслано повторно!");
+    } catch (err) {
+      toast(translateAuthError(err));
+    } finally {
+      btn.disabled = false;
+    }
+  };
+
+  $("#verify-otp-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const token = String(new FormData(e.target).get("code") || "").replace(/\s+/g, "");
+    if (token.length < 6) {
+      toast("Введіть код із листа або перейдіть за посиланням у листі");
+      return;
+    }
+    const btn = e.target.querySelector('button[type="submit"]');
+    btn.disabled = true;
+    try {
+      const { data, error } = await sb.auth.verifyOtp({ email, token, type: "signup" });
+      if (error) throw error;
+      state.user = data.user;
+      if (fullName && state.user && !state.user.user_metadata?.full_name) {
+        try { await sb.auth.updateUser({ data: { full_name: fullName } }); } catch {}
+      }
+      updateAccountUI();
+      await ensureConfirmedProfile(state.user);
+      await loadProfile();
+      toast("Пошту підтверджено! Акаунт активовано");
+      renderCabinetModal("profile");
+    } catch (err) {
+      toast(translateAuthError(err));
+      btn.disabled = false;
+    }
+  };
+}
+
+function renderResetModal(prefillEmail = "") {
   const modal = $("#account-modal");
   modal.innerHTML = `
     <div class="modal-head">
@@ -1603,18 +1812,18 @@ function renderResetModal() {
       <form id="reset-form" class="form-grid">
         <label class="field-label">
           Email *
-          <input class="field-input" name="email" type="email" required maxlength="80" placeholder="you@example.com">
+          <input class="field-input" name="email" type="email" required maxlength="80" value="${esc(prefillEmail)}" placeholder="you@example.com">
         </label>
         <button type="submit" class="btn btn-primary btn-full">Надіслати посилання</button>
         <button type="button" class="btn btn-ghost btn-full" id="back-to-login">Назад до входу</button>
       </form>
     </div>
   `;
-  $("#back-to-login").onclick = () => renderAuthModal("login");
+  $("#back-to-login").onclick = () => renderAuthModal("login", $("#reset-form")?.elements?.email?.value || prefillEmail);
   $("#reset-form").onsubmit = async (e) => {
     e.preventDefault();
     const form = e.target;
-    const email = String(new FormData(form).get("email") || "").trim();
+    const email = String(new FormData(form).get("email") || "").trim().toLowerCase();
     if (!isValidEmail(email)) {
       toast("Введіть коректний Email (напр. name@gmail.com)");
       form.elements.email?.focus();
@@ -1630,13 +1839,13 @@ function renderResetModal() {
     setSignupCooldown(10);
     try {
       const { error } = await sb.auth.resetPasswordForEmail(email, {
-        redirectTo: window.location.origin + window.location.pathname,
+        redirectTo: getSiteRedirectUrl(),
       });
       if (error) throw error;
       toast("Лист для скидання паролю надіслано на пошту");
-      renderAuthModal("login");
+      renderAuthModal("login", email);
     } catch (err) {
-      toast(err.message || "Помилка відправки");
+      toast(translateAuthError(err));
       btn.disabled = false;
     }
   };
@@ -1675,11 +1884,12 @@ function renderNewPasswordModal() {
     try {
       const { error } = await sb.auth.updateUser({ password: pwd });
       if (error) throw error;
+      history.replaceState(null, "", window.location.pathname + window.location.search);
       toast("Пароль успішно оновлено!");
       await loadProfile();
       renderCabinetModal("profile");
     } catch (ex) {
-      toast(ex.message || "Не вдалося оновити пароль");
+      toast(translateAuthError(ex));
       btn.disabled = false;
     }
   };
@@ -1737,11 +1947,15 @@ async function renderCabinetModal(tab = "profile") {
     const saveBtn = $("#profile-save-btn");
 
     async function doSaveProfile(updated) {
-      const { error } = await sb.from("profiles").upsert(updated);
-      if (error) {
-        toast("Помилка збереження (перевірте SQL таблиці)");
-        return;
-      }
+      // Зберігаємо також у user_metadata (працює завжди, навіть якщо SQL таблиця ще не створена)
+      try {
+        await sb.auth.updateUser({
+          data: { full_name: updated.full_name, phone: updated.phone },
+        });
+      } catch {}
+      try {
+        await sb.from("profiles").upsert(updated);
+      } catch {}
       state.profile = updated;
       confirmBox.style.display = "none";
       saveBtn.style.display = "";
