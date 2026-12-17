@@ -167,6 +167,7 @@ function reconcileCart() {
     const qty = Math.max(1, Math.min(99, Math.floor(Number(item.qty) || 1)));
     cleaned.push({
       id: prod.id,
+      supplier: prod.supplier || "",
       name: prod.name,
       price: Number(prod.price),
       cost_price: Number(prod.cost_price) || 0,
@@ -198,6 +199,7 @@ function addToCart(productId, qty = 1) {
   } else {
     state.cart.push({
       id: product.id,
+      supplier: product.supplier || "",
       name: product.name,
       price: Number(product.price),
       cost_price: Number(product.cost_price) || 0,
@@ -852,6 +854,13 @@ const CONTACT_CHANNEL_LABELS = {
   phone_call: "Телефонний дзвінок",
 };
 
+const SUPPLIER_LABELS = {
+  itsellopt: "Itsellopt (itsellopt.ua)",
+  mma: "MMA (mma.ua)",
+  uax: "UAX (uax.in.ua)",
+  kmt5: "КМТ5 (kmt5.com.ua)",
+};
+
 const IS_LOCAL = location.hostname === "127.0.0.1" || location.hostname === "localhost";
 
 async function npDirect(model, method, props) {
@@ -956,11 +965,16 @@ async function submitOrder(payload) {
     const cost = Math.round(Number(it.cost_price) || 0);
     const sub = price * qty;
     totalCost += cost * qty;
+    const supCode = it.supplier || (String(it.id || "").includes(":") ? String(it.id).split(":")[0] : "");
+    const supLabel = SUPPLIER_LABELS[supCode] || supCode;
     lines.push(`${idx + 1}. <b>${escTg(it.name)}</b>`);
     let meta = `   ${qty} шт × ${nf.format(price)} ₴ = <b>${nf.format(sub)} ₴</b>`;
     if (cost > 0) meta += `  <i>(закуп: ${nf.format(cost * qty)} ₴)</i>`;
-    if (it.sku) meta += `  |  SKU: <code>${escTg(it.sku)}</code>`;
     lines.push(meta);
+    const srcParts = [];
+    if (supLabel) srcParts.push(`🏪 Постачальник: <b>${escTg(supLabel)}</b>`);
+    if (it.sku) srcParts.push(`SKU: <code>${escTg(it.sku)}</code>`);
+    if (srcParts.length) lines.push(`   ${srcParts.join("  |  ")}`);
   });
   const totalRetail = Math.round(Number(payload.total) || 0);
   lines.push("━━━━━━━━━━━━━━━━━━━━");
@@ -2250,7 +2264,7 @@ async function init() {
   initAuth();
 
   try {
-    const res = await fetch("data/catalog.json");
+    const res = await fetch("data/catalog.json?v=37", { cache: "no-store" });
     const data = await res.json();
     state.allProducts = data.products || [];
     state.categories = data.categories || [];

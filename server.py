@@ -63,6 +63,13 @@ CONTACT_CHANNEL_LABELS = {
     "phone_call": "Телефонний дзвінок",
 }
 
+SUPPLIER_LABELS = {
+    "itsellopt": "Itsellopt (itsellopt.ua)",
+    "mma": "MMA (mma.ua)",
+    "uax": "UAX (uax.in.ua)",
+    "kmt5": "КМТ5 (kmt5.com.ua)",
+}
+
 ALLOWED_STATIC_EXTS = {".html", ".css", ".js", ".svg", ".png", ".jpg", ".jpeg", ".webp", ".ico", ".json", ".woff2", ".woff"}
 GZIP_EXTS = {".html", ".css", ".js", ".svg", ".json"}
 
@@ -347,13 +354,20 @@ class StoreHandler(BaseHTTPRequestHandler):
                     sub = price * qty
                     total_cost += cost * qty
                     sku = it.get("sku") or ""
+                    sup_code = it.get("supplier") or (str(it.get("id") or "").split(":")[0] if ":" in str(it.get("id") or "") else "")
+                    sup_label = SUPPLIER_LABELS.get(sup_code, sup_code)
                     lines.append(f"{idx}. <b>{_esc_html(it.get('name'))}</b>")
                     meta = f"   {qty} шт × {_fmt_uah(price)} = <b>{_fmt_uah(sub)}</b>"
                     if cost > 0:
                         meta += f"  <i>(закуп: {_fmt_uah(cost * qty)})</i>"
-                    if sku:
-                        meta += f"  |  SKU: <code>{_esc_html(sku)}</code>"
                     lines.append(meta)
+                    src_parts = []
+                    if sup_label:
+                        src_parts.append(f"🏪 Постачальник: <b>{_esc_html(sup_label)}</b>")
+                    if sku:
+                        src_parts.append(f"SKU: <code>{_esc_html(sku)}</code>")
+                    if src_parts:
+                        lines.append("   " + "  |  ".join(src_parts))
 
                 lines.append("━━━━━━━━━━━━━━━━━━━━")
                 lines.append(f"💰 <b>Клієнт платить: {_fmt_uah(total)}</b>")
