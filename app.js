@@ -232,6 +232,22 @@ const SEARCH_SYNONYMS = {
   блютус: ["bluetooth"],
   лед: ["led"],
   ргб: ["rgb"],
+  чохол: ["чохол", "чехол", "case"],
+  чехол: ["чохол", "чехол", "case"],
+  чохли: ["чохол", "чехол", "case"],
+  чехлы: ["чохол", "чехол", "case"],
+  скло: ["скло", "стекло", "glass"],
+  стекло: ["скло", "стекло", "glass"],
+  плівка: ["плівк", "пленк", "film"],
+  пленка: ["плівк", "пленк", "film"],
+  зарядка: ["заряд", "charger", "adapter"],
+  кабель: ["кабел", "cable"],
+  навушники: ["навушник", "наушник", "earpods", "airpods", "tws"],
+  наушники: ["навушник", "наушник", "earpods", "airpods", "tws"],
+  ремінець: ["ремінец", "ремешок", "strap"],
+  ремешок: ["ремінец", "ремешок", "strap"],
+  тримач: ["тримач", "держател", "holder"],
+  держатель: ["тримач", "держател", "holder"],
   с: ["s", "c"],
   а: ["a"],
 };
@@ -250,6 +266,18 @@ function translitToLat(str) {
   return out;
 }
 
+function escRe(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function normalizeSearchText(str) {
+  return String(str || "")
+    .toLowerCase()
+    .replace(/(iphone|ipad|airpods|redmi|note|poco|pixel|galaxy|xiaomi|honor|huawei|realme)(\d)/g, "$1 $2")
+    .replace(/(\d)(pro|max|plus|mini|ultra|air)\b/g, "$1 $2")
+    .replace(/\bpro(max)\b/g, "pro $1");
+}
+
 function tokenVariants(token) {
   const set = new Set([token]);
   if (SEARCH_SYNONYMS[token]) {
@@ -266,23 +294,75 @@ function tokenVariants(token) {
   return Array.from(set);
 }
 
+function buildVariantRegex(v) {
+  const e = escRe(v);
+  // Чисті числа ("15", "13", "18") — суворі межі без десяткових крапок (0.15) та кодів (A1502)
+  if (/^\d+$/.test(v)) {
+    return new RegExp(`(?:^|[^a-zа-яіїєґ0-9.,])${e}(?=$|[^a-zа-яіїєґ0-9.,])`);
+  }
+  // Короткі слова/модифікатори ("pro", "max", "air", "mini", "plus", "s24") — точні межі слова
+  if (v.length <= 4 || /^[a-z]\d+$/i.test(v)) {
+    return new RegExp(`(?:^|[^a-zа-яіїєґ0-9])${e}(?=$|[^a-zа-яіїєґ0-9])`);
+  }
+  // Довші слова — межа початку слова
+  return new RegExp(`(?:^|[^a-zа-яіїєґ0-9])${e}`);
+}
+
 /* ---------- Filtering & Sorting ---------- */
 function applyFilters(resetPage = true) {
   if (resetPage) state.visibleCount = PAGE_SIZE;
-  const tokenGroups = state.search
+  const rawTokens = normalizeSearchText(state.search)
     .trim()
-    .toLowerCase()
     .split(/\s+/)
-    .filter(Boolean)
-    .map(tokenVariants);
+    .filter(Boolean);
+
+  const tokenRegexGroups = rawTokens.map((t) => tokenVariants(t).map(buildVariantRegex));
+
+  // Визначаємо модифікатори моделі у запиті ("15 про" не має показувати "15 Pro Max" або "12 Pro Max")
+  const flatVariants = new Set(rawTokens.flatMap(tokenVariants));
+  const hasPro = flatVariants.has("pro");
+  const hasMax = flatVariants.has("max");
+  const hasPlus = flatVariants.has("plus");
+  const hasMini = flatVariants.has("mini");
+  const hasUltra = flatVariants.has("ultra");
+  const modelNums = rawTokens.filter((t) => /^\d{1,2}$/.test(t));
+
+  const modelChecks = [];
+  for (const n of modelNums) {
+    const ne = escRe(n);
+    if (hasPro && hasMax) {
+      modelChecks.push(new RegExp(`(?:^|[^a-zа-яіїєґ0-9.,])${ne}\\s+pro\\s+max(?=$|[^a-zа-яіїєґ0-9])`));
+    } else if (hasPro && !hasMax) {
+      modelChecks.push(new RegExp(`(?:^|[^a-zа-яіїєґ0-9.,])${ne}\\s+pro(?=$|[^a-zа-яіїєґ0-9])(?!\\s+max(?:$|[^a-zа-яіїєґ0-9]))`));
+    } else if (hasPlus) {
+      modelChecks.push(new RegExp(`(?:^|[^a-zа-яіїєґ0-9.,])${ne}\\s+plus(?=$|[^a-zа-яіїєґ0-9])`));
+    } else if (hasMini) {
+      modelChecks.push(new RegExp(`(?:^|[^a-zа-яіїєґ0-9.,])${ne}\\s+mini(?=$|[^a-zа-яіїєґ0-9])`));
+    } else if (hasUltra) {
+      modelChecks.push(new RegExp(`(?:^|[^a-zа-яіїєґ0-9.,])${ne}\\s+ultra(?=$|[^a-zа-яіїєґ0-9])`));
+    } else if (!hasMax) {
+      // Якщо шукають просто "15" або "айфон 15" без Pro/Max/Plus/Mini — не підмішуємо Pro/Max/Plus/Mini для iPhone
+      modelChecks.push({
+        onlyIfIphone: true,
+        re: new RegExp(`(?:^|[^a-zа-яіїєґ0-9.,])${ne}(?=$|[^a-zа-яіїєґ0-9.,])(?!\\s+(?:pro|max|plus|mini)(?:$|[^a-zа-яіїєґ0-9]))`),
+      });
+    }
+  }
 
   let list = state.allProducts.filter((p) => {
     if (state.onlyAvailable && !isInStock(p)) return false;
     if (state.category !== "all" && p.category_slug !== state.category) return false;
-    if (tokenGroups.length) {
-      const hay = `${p.name} ${p.brand} ${p.sku} ${p.category}`.toLowerCase();
-      for (const variants of tokenGroups) {
-        if (!variants.some((v) => hay.includes(v))) return false;
+    if (tokenRegexGroups.length) {
+      const hay = p._searchHay || (p._searchHay = normalizeSearchText(`${p.name} ${p.brand} ${catTitle(p.category_slug, p.category)}`));
+      for (const regexes of tokenRegexGroups) {
+        if (!regexes.some((re) => re.test(hay))) return false;
+      }
+      for (const chk of modelChecks) {
+        if (chk instanceof RegExp) {
+          if (!chk.test(hay)) return false;
+        } else if (chk.onlyIfIphone && hay.includes("iphone")) {
+          if (!chk.re.test(hay)) return false;
+        }
       }
     }
     return true;
