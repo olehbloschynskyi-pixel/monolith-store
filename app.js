@@ -2264,7 +2264,7 @@ async function init() {
   initAuth();
 
   try {
-    const res = await fetch("data/catalog.json?v=37", { cache: "no-store" });
+    const res = await fetch("data/catalog.json?v=38", { cache: "no-store" });
     const data = await res.json();
     state.allProducts = data.products || [];
     state.categories = data.categories || [];

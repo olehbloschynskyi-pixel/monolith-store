@@ -12,26 +12,22 @@ OUT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "cat
 
 
 def retail_price(cost: float | None) -> int | None:
-    """Роздрібна націнка з психологічним округленням до 9 / 49 / 99."""
+    """Ступінчаста роздрібна націнка із захистом C + 105 (80 прибуток + 25 упаковка) та округленням до 10 ₴."""
     if cost is None:
         return None
     c = float(cost)
     if c <= 0:
         return None
-    if c < 100:
-        raw = c * 2.2
-        return int(math.ceil((raw + 1) / 10.0) * 10 - 1)
-    if c < 400:
-        raw = c * 1.7
-        return int(math.ceil((raw + 1) / 10.0) * 10 - 1)
-    if c < 900:
-        raw = c * 1.45
-        return int(math.ceil((raw + 1) / 50.0) * 50 - 1)
-    if c < 2500:
-        raw = c * 1.32
-        return int(math.ceil((raw + 1) / 100.0) * 100 - 1)
-    raw = c * 1.28
-    return int(math.ceil((raw + 1) / 100.0) * 100 - 1)
+    if c <= 200:
+        mult = 1.80
+    elif c <= 600:
+        mult = 1.50
+    elif c <= 1500:
+        mult = 1.32
+    else:
+        mult = 1.22
+    raw = max(c * mult, c + 105.0)
+    return int(math.ceil(raw / 10.0) * 10)
 
 
 def sync() -> None:
