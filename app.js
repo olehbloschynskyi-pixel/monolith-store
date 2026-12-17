@@ -2200,6 +2200,21 @@ function bindEvents() {
     renderGrid();
   };
 
+  // Автопідвантаження наступних товарів при скролі донизу (Infinite Scroll)
+  const loadMoreWrap = $("#load-more-wrap");
+  if (loadMoreWrap && "IntersectionObserver" in window) {
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((en) => en.isIntersecting) && state.visibleCount < state.filtered.length) {
+          state.visibleCount += PAGE_SIZE;
+          renderGrid();
+        }
+      },
+      { rootMargin: "400px 0px" }
+    );
+    io.observe(loadMoreWrap);
+  }
+
   $("#reset-filters").onclick = () => {
     state.category = "all";
     state.search = "";
