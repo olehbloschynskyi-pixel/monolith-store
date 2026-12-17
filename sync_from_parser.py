@@ -42,7 +42,7 @@ def sync() -> None:
         """
         SELECT supplier, sku, name, url, category, category_group, category_slug,
                brand, price, price_min, price_max, currency, availability,
-               description, images
+               description, images, attributes
         FROM products
         ORDER BY (price IS NULL), name COLLATE NOCASE ASC
         """
@@ -69,23 +69,48 @@ def sync() -> None:
         final_price = (
             round(float(raw_price)) if (sup == "itsellopt" and raw_price is not None) else retail_price(raw_price)
         )
-        products.append(
-            {
-                "id": f"{sup}:{r['sku']}",
-                "supplier": sup,
-                "sku": r["sku"],
-                "name": r["name"] or "",
-                "category": group,
-                "category_slug": slug,
-                "brand": r["brand"] or "",
-                "price": final_price,
-                "cost_price": raw_price,
-                "currency": "UAH",
-                "availability": r["availability"] or "В наявності",
-                "description": r["description"] or "",
-                "images": imgs[:6],
-            }
-        )
+        attrs = {}
+        try:
+            attrs = json.loads(r["attributes"] or "{}")
+        except Exception:
+            attrs = {}
+        raw_variants = attrs.get("variants") if isinstance(attrs, dict) else None
+        clean_variants = []
+        if isinstance(raw_variants, list):
+            for v in raw_variants:
+                if not isinstance(v, dict):
+                    continue
+                v_name = str(v.get("name") or "").strip()
+                if not v_name:
+                    continue
+                clean_variants.append({
+                    "name": v_name,
+                    "image": str(v.get("image") or ""),
+                    "availability": str(v.get("availability") or "В наявності"),
+                    "in_stock": bool(v.get("in_stock", True)),
+                    "stock": v.get("stock"),
+                })
+
+        item_obj = {
+            "id": f"{sup}:{r['sku']}",
+            "supplier": sup,
+            "sku": r["sku"],
+            "name": r["name"] or "",
+            "category": group,
+            "category_slug": slug,
+            "brand": r["brand"] or "",
+            "price": final_price,
+            "cost_price": raw_price,
+            "currency": "UAH",
+            "availability": r["availability"] or "В наявності",
+            "description": r["description"] or "",
+            "images": imgs[:6],
+        }
+        if clean_variants:
+            item_obj["variants"] = clean_variants
+            if len(clean_variants) >= 2:
+                item_obj["variant_count"] = len(clean_variants)
+        products.append(item_obj)
 
     # Групування кольорових варіацій по всіх 4 постачальниках (itsellopt, mma, uax, kmt5)
     COLOR_TERMS = sorted(

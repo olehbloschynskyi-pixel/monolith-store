@@ -793,9 +793,71 @@ function openProductModal(id) {
   const currentSplit = parseColorSplit(p.name);
   let selectedImgIdx = 0;
 
+  const rawVars = Array.isArray(p.variants) && p.variants.length ? p.variants : null;
+  const realVariants = rawVars
+    ? [...rawVars].sort((a, b) => (b.in_stock ? 1 : 0) - (a.in_stock ? 1 : 0))
+    : null;
+  let selectedVarIdx = realVariants ? Math.max(0, realVariants.findIndex((v) => v.in_stock)) : -1;
+
   let colorPickerHtml = "";
   let inStockVariantsHtml = "";
-  if (colorSiblings.length >= 2) {
+
+  if (realVariants && realVariants.length >= 1) {
+    const inStockVars = realVariants.filter((v) => v.in_stock);
+    const activeVar = realVariants[selectedVarIdx] || realVariants[0];
+    colorPickerHtml = `
+      <div class="color-picker-wrap">
+        <div class="color-picker-label">Варіант / колір: <strong id="detail-var-label">${esc(activeVar.name)}</strong> · в наявності ${inStockVars.length} з ${realVariants.length}</div>
+        <div class="color-swatches">
+          ${realVariants
+            .map((v, idx) => {
+              const ok = Boolean(v.in_stock);
+              return `
+            <button type="button" class="color-swatch ${idx === selectedVarIdx ? "active" : ""} ${!ok ? "out-of-stock" : ""}" data-real-var="${idx}" ${!ok ? 'disabled title="Немає в наявності"' : ""}>
+              <span class="color-swatch-dot" style="background:${guessColorCss(v.name)}"></span>
+              <span>${esc(v.name)}</span>
+              ${!ok ? `<span class="swatch-oos">Немає</span>` : ""}
+            </button>`;
+            })
+            .join("")}
+        </div>
+      </div>`;
+
+    if (inStockVars.length >= 1) {
+      inStockVariantsHtml = `
+        <div class="variant-strip-wrap">
+          <div class="variant-strip-head">
+            <h4>Актуальні варіанти в наявності (${inStockVars.length})</h4>
+            <span>Натисніть, щоб обрати</span>
+          </div>
+          <div class="variant-strip">
+            ${realVariants
+              .map((v, idx) => {
+                if (!v.in_stock) return "";
+                const vImg = v.image || images[0] || "";
+                const vAvail = availMeta(v.availability);
+                return `
+              <button type="button" class="variant-mini-card ${idx === selectedVarIdx ? "active" : ""}" data-real-var="${idx}">
+                <div class="variant-mini-thumb">
+                  ${vImg ? imgTag(vImg, `alt="${esc(v.name)}" loading="lazy"`) : "◻"}
+                </div>
+                <div class="variant-mini-info">
+                  <div class="variant-mini-color">
+                    <span class="color-swatch-dot" style="background:${guessColorCss(v.name)}"></span>
+                    <span>${esc(v.name)}</span>
+                  </div>
+                  <div class="variant-mini-meta">
+                    <strong>${formatPrice(p.price)}</strong>
+                    <span class="variant-mini-avail"><i style="background:${vAvail.color}"></i>${esc(v.availability || vAvail.label)}</span>
+                  </div>
+                </div>
+              </button>`;
+              })
+              .join("")}
+          </div>
+        </div>`;
+    }
+  } else if (colorSiblings.length >= 2) {
     const activeLabel = p.color_label || (currentSplit ? currentSplit.label : "");
     const inStockList = colorSiblings.filter((c) => isInStock(c.product));
     colorPickerHtml = `
@@ -875,8 +937,7 @@ function openProductModal(id) {
           </div>
           ${
             images.length > 1
-              ? `${colorSiblings.length < 2 ? `<div class="color-picker-label" style="margin-top:10px">Оберіть колір / фото: <strong id="detail-photo-label">Варіант 1</strong></div>` : ""}
-                 <div class="detail-thumbs">${images
+              ? `<div class="detail-thumbs">${images
                   .map(
                     (src, idx) => `
                   <button class="detail-thumb ${idx === 0 ? "active" : ""}" data-src="${esc(src)}" data-idx="${idx}">
@@ -920,6 +981,22 @@ function openProductModal(id) {
     };
   });
 
+  $$("#product-modal [data-real-var]").forEach((btn) => {
+    btn.onclick = () => {
+      if (btn.disabled || !realVariants) return;
+      selectedVarIdx = Number(btn.dataset.realVar);
+      const v = realVariants[selectedVarIdx];
+      if (!v) return;
+      $$("#product-modal [data-real-var]").forEach((b) => {
+        b.classList.toggle("active", Number(b.dataset.realVar) === selectedVarIdx);
+      });
+      const lbl = $("#detail-var-label");
+      if (lbl) lbl.textContent = v.name;
+      const main = $("#detail-main-img");
+      if (main && v.image) main.src = v.image;
+    };
+  });
+
   $$("#product-modal .detail-thumb").forEach((btn) => {
     btn.onclick = () => {
       $$("#product-modal .detail-thumb").forEach((b) => b.classList.remove("active"));
@@ -927,17 +1004,19 @@ function openProductModal(id) {
       selectedImgIdx = Number(btn.dataset.idx || 0);
       const main = $("#detail-main-img");
       if (main) main.src = btn.dataset.src;
-      const lbl = $("#detail-photo-label");
-      if (lbl) lbl.textContent = `Варіант ${selectedImgIdx + 1}`;
     };
   });
 
   const addBtn = $("#modal-add-btn");
   if (addBtn) {
     addBtn.onclick = () => {
-      const chosenImg = images[selectedImgIdx] || images[0] || "";
-      const note = colorSiblings.length < 2 && images.length > 1 ? `Колір/фото #${selectedImgIdx + 1}` : "";
-      addToCart(p.id, 1, chosenImg, note);
+      if (realVariants && selectedVarIdx >= 0 && realVariants[selectedVarIdx]) {
+        const v = realVariants[selectedVarIdx];
+        addToCart(p.id, 1, v.image || images[0] || "", v.name);
+      } else {
+        const chosenImg = images[selectedImgIdx] || images[0] || "";
+        addToCart(p.id, 1, chosenImg, "");
+      }
       $("#product-backdrop").hidden = true;
       syncBodyScrollLock();
     };
@@ -2802,7 +2881,7 @@ async function init() {
   initAuth();
 
   try {
-    const res = await fetch("data/catalog.json?v=43", { cache: "no-store" });
+    const res = await fetch("data/catalog.json?v=44", { cache: "no-store" });
     const data = await res.json();
     state.allProducts = data.products || [];
     state.categories = data.categories || [];
