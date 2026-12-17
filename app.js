@@ -42,6 +42,9 @@ const state = {
   filtered: [],
   visibleCount: PAGE_SIZE,
   category: "all",
+  brand: null,
+  model: null,
+  brandModelFilter: "",
   search: "",
   sort: "featured",
   onlyAvailable: true,
@@ -419,8 +422,10 @@ function applyFilters(resetPage = true) {
     }
   }
 
+  const activeBrandIds = getActiveBrandProductIds();
   let list = state.allProducts.filter((p) => {
     if (state.onlyAvailable && !isInStock(p)) return false;
+    if (activeBrandIds && !activeBrandIds.has(p.id)) return false;
     if (state.category !== "all" && p.category_slug !== state.category) return false;
     if (tokenRegexGroups.length) {
       const hay = p._searchHay || (p._searchHay = normalizeSearchText(`${p.name} ${p.brand} ${catTitle(p.category_slug, p.category)}`));
@@ -594,9 +599,12 @@ const CAT_ORDER = [
 
 function renderCategories() {
   const bar = $("#category-bar");
-  const pool = state.onlyAvailable
-    ? state.allProducts.filter(isInStock)
-    : state.allProducts;
+  const activeBrandIds = getActiveBrandProductIds();
+  const pool = state.allProducts.filter((p) => {
+    if (state.onlyAvailable && !isInStock(p)) return false;
+    if (activeBrandIds && !activeBrandIds.has(p.id)) return false;
+    return true;
+  });
 
   const counts = { all: pool.length };
   for (const p of pool) {
@@ -2326,11 +2334,17 @@ function bindEvents() {
 
   $("#reset-filters").onclick = () => {
     state.category = "all";
+    state.brand = null;
+    state.model = null;
+    state.brandModelFilter = "";
     state.search = "";
     state.onlyAvailable = false;
     $("#filter-available").checked = false;
     $("#search-input").value = "";
     $("#mobile-search-input").value = "";
+    const hub = $("#brand-hub");
+    if (hub) hub.hidden = true;
+    renderActiveModelBar();
     applyFilters(true);
   };
 
@@ -2380,6 +2394,351 @@ function bindEvents() {
   }
 }
 
+/* ---------- Brand Dropdown & Brand Hub (Розбивка по моделях) ---------- */
+const BRAND_LIST = [
+  {
+    slug: "apple",
+    name: "Apple",
+    brandRe: /\b(iphone|ipad|airpods|apple\s*watch|macbook)\b/i,
+    modelRe: /\b(iPhone\s*(?:1[1-9]|X[RS]?|SE(?:\s*\d{4})?|[6-8])(?:\s*(?:Pro\s*Max|Pro|Plus|Mini|Air|e))?|iPad(?:\s*(?:Pro|Air|Mini))?(?:\s*\d+(?:\.\d+)?)?|AirPods(?:\s*(?:Pro|Max|\d))?|Apple\s*Watch(?:\s*(?:Ultra|SE|\d+))?)\b/gi,
+  },
+  {
+    slug: "samsung",
+    name: "Samsung",
+    brandRe: /\b(samsung|galaxy)\b/i,
+    modelRe: /\b(Galaxy\s*(?:S2[0-6]|S10|A\d{2}[s]?|M\d{2}|F\d{2}|Note\s*\d+|Z\s*(?:Fold|Flip)\s*\d+|Tab\s*[A-Z]\d+)(?:\s*(?:Ultra|Plus|\+|FE|5G|4G|Lite))?)\b/gi,
+  },
+  {
+    slug: "xiaomi",
+    name: "Xiaomi",
+    brandRe: /\b(xiaomi|redmi|poco)\b/i,
+    modelRe: /\b((?:Redmi\s*(?:Note\s*)?\d+[A-Z]?|Poco\s*[XMFСC]\d+|Xiaomi\s*\d+[T]?|Mi\s*\d+[T]?)(?:\s*(?:Pro\s*Plus|Pro\+|Pro|Plus|Ultra|Lite|5G|4G))?)\b/gi,
+  },
+  {
+    slug: "motorola",
+    name: "Motorola",
+    brandRe: /\b(motorola|moto\s+[a-z0-9])\b/i,
+    modelRe: /\b((?:Moto\s*[GE]\d+|Edge\s*\d+|Razr\s*\d+)(?:\s*(?:Pro|Plus|Ultra|Neo|Fusion|Power|Play|5G))?)\b/gi,
+  },
+  {
+    slug: "google",
+    name: "Google",
+    brandRe: /\b(google\s+pixel|pixel\s+\d)\b/i,
+    modelRe: /\b(Pixel\s*\d+[a]?(?:\s*(?:Pro\s*XL|Pro|Fold|XL))?)\b/gi,
+  },
+  {
+    slug: "oppo",
+    name: "Oppo",
+    brandRe: /\b(oppo)\b/i,
+    modelRe: /\b(Oppo\s*(?:A\d+[s]?|Reno\s*\d+[A-Z]?|Find\s*[XN]\d+)(?:\s*(?:Pro|Plus|5G|4G|Lite))?)\b/gi,
+  },
+  {
+    slug: "infinix",
+    name: "Infinix",
+    brandRe: /\b(infinix)\b/i,
+    modelRe: /\b(Infinix\s*(?:Hot|Note|Smart|Zero|GT)\s*\d+[iS]?(?:\s*(?:Pro\+|Pro|Plus|5G|4G|Play|Lite))?)\b/gi,
+  },
+  {
+    slug: "tecno",
+    name: "Tecno",
+    brandRe: /\b(tecno)\b/i,
+    modelRe: /\b(Tecno\s*(?:Spark|Camon|Pova|Pop|Phantom)\s*\d+[A-Z]?(?:\s*(?:Pro\+|Pro|Plus|Go|5G|4G|Neo|C))?)\b/gi,
+  },
+];
+
+let brandIndex = {};
+
+function formatModelLabel(raw, brandSlug) {
+  const s = raw.replace(/\s+/g, " ").trim();
+  if (brandSlug === "apple") {
+    return s
+      .replace(/^iphone/i, "iPhone")
+      .replace(/^ipad/i, "iPad")
+      .replace(/^airpods/i, "AirPods")
+      .replace(/^apple\s*watch/i, "Apple Watch")
+      .replace(/\bpro\s*max\b/i, "Pro Max")
+      .replace(/\bpro\b/i, "Pro")
+      .replace(/\bplus\b/i, "Plus")
+      .replace(/\bmini\b/i, "Mini")
+      .replace(/\bair\b/i, "Air")
+      .replace(/\bultra\b/i, "Ultra")
+      .replace(/\bse\b/i, "SE")
+      .replace(/\bxs\b/i, "XS")
+      .replace(/\bxr\b/i, "XR");
+  }
+  return s
+    .replace(/\b\w/g, (ch) => ch.toUpperCase())
+    .replace(/\b5g\b/gi, "5G")
+    .replace(/\b4g\b/gi, "4G")
+    .replace(/\bfe\b/gi, "FE")
+    .replace(/\bxl\b/gi, "XL")
+    .replace(/\bgt\b/gi, "GT");
+}
+
+function modelSortScore(label) {
+  const numMatch = label.match(/\b(\d{1,2})\b/);
+  const gen = numMatch ? Number(numMatch[1]) : 0;
+  let tier = 0;
+  if (/pro\s*max|ultra/i.test(label)) tier = 5;
+  else if (/pro\s*xl|pro\+|pro\s*plus/i.test(label)) tier = 4;
+  else if (/\bpro\b/i.test(label)) tier = 3;
+  else if (/plus|air|\+/i.test(label)) tier = 2;
+  else if (/mini|lite|fe/i.test(label)) tier = 1;
+  // iPhone / Galaxy S / Redmi Note / Pixel пріоритет вище
+  const primary = /^(iPhone|Galaxy S|Redmi Note|Pixel|Moto G|Edge)/i.test(label) ? 1000 : 0;
+  return primary + gen * 10 + tier;
+}
+
+function buildBrandIndex() {
+  brandIndex = {};
+  for (const b of BRAND_LIST) {
+    const allIds = new Set();
+    const modelsMap = new Map(); // lowerKey -> { label, ids: Set }
+    for (const p of state.allProducts) {
+      const text = `${p.name || ""} ${p.brand || ""}`;
+      if (!b.brandRe.test(text)) continue;
+      allIds.add(p.id);
+      b.modelRe.lastIndex = 0;
+      let m;
+      while ((m = b.modelRe.exec(p.name || "")) !== null) {
+        const label = formatModelLabel(m[1], b.slug);
+        const lk = label.toLowerCase();
+        if (!modelsMap.has(lk)) modelsMap.set(lk, { label, ids: new Set() });
+        modelsMap.get(lk).ids.add(p.id);
+      }
+    }
+    const models = Array.from(modelsMap.values()).sort((a, b2) => {
+      const diff = modelSortScore(b2.label) - modelSortScore(a.label);
+      return diff !== 0 ? diff : b2.ids.size - a.ids.size;
+    });
+    brandIndex[b.slug] = { meta: b, allIds, models };
+  }
+}
+
+function getActiveBrandProductIds() {
+  if (!state.brand || !brandIndex[state.brand]) return null;
+  const entry = brandIndex[state.brand];
+  if (state.model) {
+    const found = entry.models.find((m) => m.label === state.model);
+    if (found) return found.ids;
+  }
+  return entry.allIds;
+}
+
+function closeBrandDropdown() {
+  const wrap = $("#hero-catalog-dropdown");
+  const menu = $("#hero-catalog-menu");
+  const btn = $("#hero-catalog-btn");
+  if (wrap) wrap.classList.remove("open");
+  if (menu) menu.hidden = true;
+  if (btn) btn.setAttribute("aria-expanded", "false");
+}
+
+function renderBrandDropdown() {
+  const list = $("#dropdown-brand-list");
+  if (!list) return;
+  list.innerHTML = BRAND_LIST.map((b) => {
+    const cnt = brandIndex[b.slug]?.allIds.size || 0;
+    return `
+      <button type="button" class="dropdown-brand-item" data-brand="${esc(b.slug)}">
+        <span>${esc(b.name)}</span>
+        <span class="dropdown-brand-cnt">${nf.format(cnt)}</span>
+      </button>`;
+  }).join("");
+
+  const wrap = $("#hero-catalog-dropdown");
+  const btn = $("#hero-catalog-btn");
+  const menu = $("#hero-catalog-menu");
+  if (btn && menu && wrap) {
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      const willOpen = menu.hidden;
+      menu.hidden = !willOpen;
+      wrap.classList.toggle("open", willOpen);
+      btn.setAttribute("aria-expanded", String(willOpen));
+    };
+    list.onclick = (e) => {
+      const item = e.target.closest(".dropdown-brand-item");
+      if (!item) return;
+      closeBrandDropdown();
+      openBrandPage(item.dataset.brand);
+    };
+    const allBtn = $("#dropdown-all-catalog");
+    if (allBtn) {
+      allBtn.onclick = () => {
+        closeBrandDropdown();
+        clearBrandFilter(true);
+      };
+    }
+    document.addEventListener("click", (e) => {
+      if (!wrap.contains(e.target)) closeBrandDropdown();
+    });
+  }
+}
+
+function openBrandPage(brandSlug) {
+  if (!brandIndex[brandSlug]) return;
+  state.brand = brandSlug;
+  state.model = null;
+  state.brandModelFilter = "";
+  state.category = "all";
+  renderBrandHub();
+  renderActiveModelBar();
+  applyFilters(true);
+  const hub = $("#brand-hub");
+  if (hub) {
+    hub.hidden = false;
+    hub.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+}
+
+function selectBrandModel(brandSlug, modelLabel) {
+  state.brand = brandSlug;
+  state.model = modelLabel || null;
+  state.category = "all";
+  renderBrandHub();
+  renderActiveModelBar();
+  applyFilters(true);
+  const cat = $("#catalog");
+  if (cat) cat.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function clearBrandFilter(scrollToCatalog = false) {
+  state.brand = null;
+  state.model = null;
+  state.brandModelFilter = "";
+  state.category = "all";
+  const hub = $("#brand-hub");
+  if (hub) hub.hidden = true;
+  renderActiveModelBar();
+  applyFilters(true);
+  if (scrollToCatalog) {
+    const cat = $("#catalog");
+    if (cat) cat.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+}
+
+function renderBrandHub() {
+  const hub = $("#brand-hub");
+  if (!hub || !state.brand || !brandIndex[state.brand]) return;
+  const entry = brandIndex[state.brand];
+  const q = state.brandModelFilter.trim().toLowerCase();
+  const visibleModels = q
+    ? entry.models.filter((m) => m.label.toLowerCase().includes(q))
+    : entry.models;
+
+  hub.innerHTML = `
+    <div class="brand-hub-card">
+      <div class="brand-switcher">
+        ${BRAND_LIST.map(
+          (b) => `
+          <button type="button" class="brand-switch-pill ${b.slug === state.brand ? "active" : ""}" data-switch-brand="${esc(b.slug)}">
+            ${esc(b.name)}
+          </button>`
+        ).join("")}
+      </div>
+
+      <div class="brand-hub-head">
+        <div>
+          <h2 class="brand-hub-title">Аксесуари для ${esc(entry.meta.name)}</h2>
+          <p class="brand-hub-sub">Оберіть вашу модель — покажемо всі сумісні чохли, скло та аксесуари</p>
+        </div>
+        <div class="brand-hub-actions">
+          <button type="button" class="btn btn-primary" id="brand-show-all">
+            Усі товари ${esc(entry.meta.name)} (${nf.format(entry.allIds.size)})
+          </button>
+          <button type="button" class="btn btn-ghost" id="brand-close-hub">← Увесь каталог</button>
+        </div>
+      </div>
+
+      ${
+        entry.models.length > 8
+          ? `<div class="brand-model-search-wrap">
+              <input type="search" class="brand-model-search" id="brand-model-search" placeholder="Швидкий пошук моделі ${esc(entry.meta.name)}…" value="${esc(state.brandModelFilter)}">
+            </div>`
+          : ""
+      }
+
+      <div class="model-grid" id="brand-model-grid">
+        ${
+          visibleModels.length
+            ? visibleModels
+                .map(
+                  (m) => `
+                <button type="button" class="model-chip ${state.model === m.label ? "active" : ""}" data-model="${esc(m.label)}">
+                  <span>${esc(m.label)}</span>
+                  <span class="model-chip-cnt">${m.ids.size}</span>
+                </button>`
+                )
+                .join("")
+            : `<p style="color:var(--ink-muted);margin:8px 0">Модель не знайдено. Спробуйте інший запит.</p>`
+        }
+      </div>
+    </div>
+  `;
+
+  $$("[data-switch-brand]", hub).forEach((btn) => {
+    btn.onclick = () => openBrandPage(btn.dataset.switchBrand);
+  });
+  const allBtn = $("#brand-show-all", hub);
+  if (allBtn) allBtn.onclick = () => selectBrandModel(state.brand, null);
+  const closeBtn = $("#brand-close-hub", hub);
+  if (closeBtn) closeBtn.onclick = () => clearBrandFilter(true);
+
+  const searchInp = $("#brand-model-search", hub);
+  if (searchInp) {
+    searchInp.oninput = (e) => {
+      state.brandModelFilter = e.target.value;
+      const pos = e.target.selectionStart;
+      renderBrandHub();
+      const nextInp = $("#brand-model-search", hub);
+      if (nextInp) {
+        nextInp.focus();
+        nextInp.setSelectionRange(pos, pos);
+      }
+    };
+  }
+
+  $$("[data-model]", hub).forEach((btn) => {
+    btn.onclick = () => selectBrandModel(state.brand, btn.dataset.model);
+  });
+}
+
+function renderActiveModelBar() {
+  const bar = $("#active-model-bar");
+  if (!bar) return;
+  if (!state.brand || !brandIndex[state.brand]) {
+    bar.hidden = true;
+    bar.innerHTML = "";
+    return;
+  }
+  const brandName = brandIndex[state.brand].meta.name;
+  const label = state.model ? `${brandName} · ${state.model}` : `Усі товари ${brandName}`;
+  bar.hidden = false;
+  bar.innerHTML = `
+    <div class="active-model-info">
+      <span class="active-model-badge">${esc(label)}</span>
+      <span>Показано лише сумісні товари</span>
+    </div>
+    <div class="active-model-btns">
+      <button type="button" class="active-model-btn" id="change-model-btn">Змінити модель</button>
+      <button type="button" class="active-model-btn" id="clear-model-btn">✕ Скинути</button>
+    </div>
+  `;
+  const chBtn = $("#change-model-btn", bar);
+  if (chBtn) {
+    chBtn.onclick = () => {
+      const hub = $("#brand-hub");
+      if (hub) {
+        hub.hidden = false;
+        hub.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    };
+  }
+  const clBtn = $("#clear-model-btn", bar);
+  if (clBtn) clBtn.onclick = () => clearBrandFilter(false);
+}
+
 /* ---------- Init ---------- */
 async function init() {
   initTheme();
@@ -2393,6 +2752,8 @@ async function init() {
     state.allProducts = data.products || [];
     state.categories = data.categories || [];
     reconcileCart();
+    buildBrandIndex();
+    renderBrandDropdown();
     renderHero();
     applyFilters(true);
   } catch (err) {
