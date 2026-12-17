@@ -62,17 +62,22 @@ def sync() -> None:
         if slug not in cat_counts:
             cat_counts[slug] = {"slug": slug, "title": group, "count": 0}
         cat_counts[slug]["count"] += 1
+        sup = r["supplier"] or ""
+        raw_price = r["price"]
+        final_price = (
+            round(float(raw_price)) if (sup == "itsellopt" and raw_price is not None) else retail_price(raw_price)
+        )
         products.append(
             {
-                "id": f"{r['supplier']}:{r['sku']}",
-                "supplier": r["supplier"],
+                "id": f"{sup}:{r['sku']}",
+                "supplier": sup,
                 "sku": r["sku"],
                 "name": r["name"] or "",
                 "category": group,
                 "category_slug": slug,
                 "brand": r["brand"] or "",
-                "price": retail_price(r["price"]),
-                "cost_price": r["price"],
+                "price": final_price,
+                "cost_price": raw_price,
                 "currency": "UAH",
                 "availability": r["availability"] or "В наявності",
                 "description": r["description"] or "",
