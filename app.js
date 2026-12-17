@@ -739,7 +739,7 @@ function openProductModal(id) {
           <dl class="detail-specs">
             <dt>Артикул</dt><dd>${esc(p.sku)}</dd>
             <dt>Категорія</dt><dd>${esc(catTitle(p.category_slug, p.category))}</dd>
-            <dt>Доставка</dt><dd>Нова Пошта · Укрпошта (1–2 дні)</dd>
+            <dt>Доставка</dt><dd>Нова Пошта (1–2 дні по Україні)</dd>
           </dl>
           ${p.description ? `<div class="detail-desc">${esc(p.description)}</div>` : ""}
           ${modalBtnHtml}
@@ -834,7 +834,6 @@ const DELIVERY_LABELS = {
   np_branch: "Нова Пошта — відділення",
   np_postomat: "Нова Пошта — поштомат",
   np_courier: "Нова Пошта — кур'єр",
-  ukrposhta: "Укрпошта Експрес",
 };
 
 const PAYMENT_LABELS = {
@@ -1080,7 +1079,6 @@ function openCheckoutModal() {
             <option value="np_branch">Нова Пошта — у відділення</option>
             <option value="np_postomat">Нова Пошта — у поштомат</option>
             <option value="np_courier">Нова Пошта — кур'єром</option>
-            <option value="ukrposhta">Укрпошта Експрес</option>
           </select>
         </label>
         <div class="field-label">
@@ -1141,13 +1139,9 @@ function openCheckoutModal() {
     } else if (deliverySel.value === "np_postomat") {
       branchLabel.textContent = "Оберіть поштомат «Нова Пошта» *";
       branchInput.placeholder = selectedCityRef ? "Введіть номер або адресу поштомату…" : "Спочатку оберіть місто…";
-    } else if (deliverySel.value === "np_courier") {
+    } else {
       branchLabel.textContent = "Адреса доставки кур'єром *";
       branchInput.placeholder = "Вулиця, будинок, квартира";
-      branchList.hidden = true;
-    } else {
-      branchLabel.textContent = "Індекс та відділення Укрпошти *";
-      branchInput.placeholder = "Наприклад: 61001, відділення №1";
       branchList.hidden = true;
     }
     branchInput.value = "";

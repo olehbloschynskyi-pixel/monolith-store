@@ -895,7 +895,7 @@ html[data-theme="dark"] .ico-moon { display: none; }
 
 .benefits {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 20px;
 }
 

@@ -46,7 +46,6 @@ DELIVERY_LABELS = {
     "np_branch": "Нова Пошта — відділення",
     "np_postomat": "Нова Пошта — поштомат",
     "np_courier": "Нова Пошта — кур'єр",
-    "ukrposhta": "Укрпошта Експрес",
 }
 
 PAYMENT_LABELS = {
