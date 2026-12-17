@@ -686,7 +686,7 @@ function cardHTML(p) {
       <div class="card-body">
         <div class="card-meta">
           <span class="card-brand">${esc(p.brand || catTitle(p.category_slug, p.category))}</span>
-          <span class="card-avail"><i style="background:${avail.color}"></i>${avail.label}</span>
+          <span class="card-avail"><i style="background:${avail.color}"></i>${avail.label}${p.variant_count >= 2 ? ` · ${p.variant_count} кол.` : ""}</span>
         </div>
         <h3 class="card-title">${esc(p.name)}</h3>
         <div class="card-footer">
@@ -743,16 +743,26 @@ function getColorSiblings(product) {
   if (!colorFamilyIndex) {
     colorFamilyIndex = new Map();
     for (const p of state.allProducts) {
-      const sp = parseColorSplit(p.name);
-      if (!sp) continue;
-      const key = `${p.category_slug}|${sp.base}`;
+      let key = p.family_key || null;
+      let label = p.color_label || null;
+      if (!key) {
+        const sp = parseColorSplit(p.name);
+        if (sp) {
+          key = `${p.category_slug}|${sp.base}`;
+          label = sp.label;
+        }
+      }
+      if (!key || !label) continue;
       if (!colorFamilyIndex.has(key)) colorFamilyIndex.set(key, []);
-      colorFamilyIndex.get(key).push({ product: p, label: sp.label });
+      colorFamilyIndex.get(key).push({ product: p, label });
     }
   }
-  const sp = parseColorSplit(product.name);
-  if (!sp) return [];
-  const key = `${product.category_slug}|${sp.base}`;
+  let key = product.family_key || null;
+  if (!key) {
+    const sp = parseColorSplit(product.name);
+    if (sp) key = `${product.category_slug}|${sp.base}`;
+  }
+  if (!key) return [];
   const group = colorFamilyIndex.get(key) || [];
   if (group.length < 2) return [];
   // Унікальні кольори (якщо є дублі — беремо перший в наявності)
@@ -763,7 +773,12 @@ function getColorSiblings(product) {
       seen.set(lk, entry);
     }
   }
-  return Array.from(seen.values());
+  // Спочатку ті, що в наявності, потім відсутні
+  return Array.from(seen.values()).sort((a, b) => {
+    const sa = isInStock(a.product) ? 1 : 0;
+    const sb = isInStock(b.product) ? 1 : 0;
+    return sb - sa;
+  });
 }
 
 /* ---------- Product Modal ---------- */
@@ -779,23 +794,61 @@ function openProductModal(id) {
   let selectedImgIdx = 0;
 
   let colorPickerHtml = "";
+  let inStockVariantsHtml = "";
   if (colorSiblings.length >= 2) {
-    const activeLabel = currentSplit ? currentSplit.label : "";
+    const activeLabel = p.color_label || (currentSplit ? currentSplit.label : "");
+    const inStockList = colorSiblings.filter((c) => isInStock(c.product));
     colorPickerHtml = `
       <div class="color-picker-wrap">
-        <div class="color-picker-label">Колір: <strong>${esc(activeLabel)}</strong> (${colorSiblings.length})</div>
+        <div class="color-picker-label">Колір: <strong>${esc(activeLabel)}</strong> · в наявності ${inStockList.length} з ${colorSiblings.length}</div>
         <div class="color-swatches">
           ${colorSiblings
-            .map(
-              (c) => `
-            <button type="button" class="color-swatch ${c.product.id === p.id ? "active" : ""}" data-variant-id="${esc(c.product.id)}">
+            .map((c) => {
+              const ok = isInStock(c.product);
+              return `
+            <button type="button" class="color-swatch ${c.product.id === p.id ? "active" : ""} ${!ok ? "out-of-stock" : ""}" data-variant-id="${esc(c.product.id)}" ${!ok ? 'disabled title="Немає в наявності"' : ""}>
               <span class="color-swatch-dot" style="background:${guessColorCss(c.label)}"></span>
               <span>${esc(c.label)}</span>
-            </button>`
-            )
+              ${!ok ? `<span class="swatch-oos">Немає</span>` : ""}
+            </button>`;
+            })
             .join("")}
         </div>
       </div>`;
+
+    if (inStockList.length >= 2) {
+      inStockVariantsHtml = `
+        <div class="variant-strip-wrap">
+          <div class="variant-strip-head">
+            <h4>Актуальні варіанти в наявності (${inStockList.length})</h4>
+            <span>Натисніть, щоб перемкнути</span>
+          </div>
+          <div class="variant-strip">
+            ${inStockList
+              .map((c) => {
+                const vImg = c.product.images?.[0] || "";
+                const vAvail = availMeta(c.product.availability);
+                return `
+              <button type="button" class="variant-mini-card ${c.product.id === p.id ? "active" : ""}" data-variant-id="${esc(c.product.id)}">
+                <div class="variant-mini-thumb">
+                  ${vImg ? imgTag(vImg, `alt="${esc(c.label)}" loading="lazy"`) : "◻"}
+                </div>
+                <div class="variant-mini-info">
+                  <div class="variant-mini-color">
+                    <span class="color-swatch-dot" style="background:${guessColorCss(c.label)}"></span>
+                    <span>${esc(c.label)}</span>
+                  </div>
+                  <div class="variant-mini-meta">
+                    <strong>${formatPrice(c.product.price)}</strong>
+                    <span class="variant-mini-avail"><i style="background:${vAvail.color}"></i>${vAvail.label}</span>
+                  </div>
+                </div>
+              </button>`;
+              })
+              .join("")}
+          </div>
+        </div>`;
+    }
   }
 
   let modalBtnHtml = `<button class="btn btn-primary btn-full" id="modal-add-btn">Додати в кошик</button>`;
@@ -851,14 +904,16 @@ function openProductModal(id) {
           ${modalBtnHtml}
         </div>
       </div>
+      ${inStockVariantsHtml}
     </div>
   `;
 
   $("#product-backdrop").hidden = false;
   syncBodyScrollLock();
 
-  $$("#product-modal .color-swatch[data-variant-id]").forEach((btn) => {
+  $$("#product-modal [data-variant-id]").forEach((btn) => {
     btn.onclick = () => {
+      if (btn.disabled) return;
       if (btn.dataset.variantId && btn.dataset.variantId !== p.id) {
         openProductModal(btn.dataset.variantId);
       }
@@ -2747,7 +2802,7 @@ async function init() {
   initAuth();
 
   try {
-    const res = await fetch("data/catalog.json?v=39", { cache: "no-store" });
+    const res = await fetch("data/catalog.json?v=43", { cache: "no-store" });
     const data = await res.json();
     state.allProducts = data.products || [];
     state.categories = data.categories || [];
