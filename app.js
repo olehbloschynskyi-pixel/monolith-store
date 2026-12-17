@@ -92,8 +92,8 @@ function syncThemeColor(theme) {
 }
 
 function initTheme() {
-  const saved = localStorage.getItem("monolith_theme");
-  const theme = saved || "light";
+  const saved = localStorage.getItem("monolith_theme_v2");
+  const theme = saved === "dark" ? "dark" : "light";
   document.documentElement.setAttribute("data-theme", theme);
   syncThemeColor(theme);
 }
@@ -102,7 +102,7 @@ function toggleTheme() {
   const cur = document.documentElement.getAttribute("data-theme") || "light";
   const next = cur === "dark" ? "light" : "dark";
   document.documentElement.setAttribute("data-theme", next);
-  localStorage.setItem("monolith_theme", next);
+  localStorage.setItem("monolith_theme_v2", next);
   syncThemeColor(next);
 }
 
@@ -1006,8 +1006,10 @@ function formatUaPhone(raw) {
   let digits = String(raw || "").replace(/\D/g, "");
   if (digits.startsWith("380")) digits = digits.slice(3);
   else if (digits.startsWith("80")) digits = digits.slice(2);
-  else if (digits.startsWith("0")) digits = digits.slice(1);
-  digits = digits.slice(0, 9);
+  // Якщо у вже підставлене "+380 (" вставили повний номер "+38068..."
+  if (digits.length >= 12 && digits.startsWith("380")) digits = digits.slice(3);
+  // Прибираємо ведучий нуль оператора (коли після "+380 (" вводять "068...")
+  digits = digits.replace(/^0+/, "").slice(0, 9);
   if (!digits.length) return "";
   let out = "+380";
   if (digits.length > 0) out += " (" + digits.slice(0, 2);
@@ -1020,7 +1022,7 @@ function formatUaPhone(raw) {
 
 function isValidUaPhone(val) {
   const digits = String(val || "").replace(/\D/g, "");
-  return digits.length === 12 && digits.startsWith("380");
+  return digits.length === 12 && digits.startsWith("380") && digits[3] !== "0";
 }
 
 function bindPhoneMask(input) {
@@ -1061,7 +1063,7 @@ function openCheckoutModal() {
         </label>
         <label class="field-label">
           Телефон (Україна) *
-          <input class="field-input ua-phone" name="phone" type="tel" required maxlength="19" placeholder="+380 (67) 123-45-67">
+          <input class="field-input ua-phone" name="phone" type="tel" required maxlength="28" placeholder="+380 (67) 123-45-67">
         </label>
         <label class="field-label">
           Де з вами зручніше зв'язатись?
@@ -1715,7 +1717,7 @@ async function renderCabinetModal(tab = "profile") {
         </label>
         <label class="field-label">
           Телефон
-          <input class="field-input ua-phone" name="phone" type="tel" maxlength="19" value="${esc(formatUaPhone(prof.phone || ""))}" placeholder="+380 (__) ___-__-__">
+          <input class="field-input ua-phone" name="phone" type="tel" maxlength="28" value="${esc(formatUaPhone(prof.phone || ""))}" placeholder="+380 (__) ___-__-__">
         </label>
         <div id="phone-confirm-box" class="order-summary" style="display:none;flex-direction:column;align-items:stretch;gap:10px">
           <div id="phone-confirm-text" style="font-size:13px"></div>
