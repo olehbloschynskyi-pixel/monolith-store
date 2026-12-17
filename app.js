@@ -86,10 +86,16 @@ function availMeta(text) {
 }
 
 /* ---------- Theme ---------- */
+function syncThemeColor(theme) {
+  const meta = $('meta[name="theme-color"]');
+  if (meta) meta.setAttribute("content", theme === "dark" ? "#1a1a20" : "#ffffff");
+}
+
 function initTheme() {
   const saved = localStorage.getItem("monolith_theme");
   const theme = saved || "light";
   document.documentElement.setAttribute("data-theme", theme);
+  syncThemeColor(theme);
 }
 
 function toggleTheme() {
@@ -97,6 +103,16 @@ function toggleTheme() {
   const next = cur === "dark" ? "light" : "dark";
   document.documentElement.setAttribute("data-theme", next);
   localStorage.setItem("monolith_theme", next);
+  syncThemeColor(next);
+}
+
+function syncBodyScrollLock() {
+  const anyOpen =
+    !$("#product-backdrop")?.hidden ||
+    !$("#checkout-backdrop")?.hidden ||
+    !$("#account-backdrop")?.hidden ||
+    !$("#cart-backdrop")?.hidden;
+  document.body.style.overflow = anyOpen ? "hidden" : "";
 }
 
 /* ---------- Toast ---------- */
@@ -123,21 +139,71 @@ function saveCart() {
   renderCartBadge();
 }
 
+function canBuyProduct(p) {
+  return Boolean(p && isInStock(p) && p.price !== null && p.price !== undefined && Number(p.price) > 0);
+}
+
+function askManagerAboutProduct(product) {
+  if (!product) return;
+  $("#product-backdrop").hidden = true;
+  syncBodyScrollLock();
+  const contacts = $("#contacts");
+  if (contacts) contacts.scrollIntoView({ behavior: "smooth", block: "start" });
+  const form = $("#contact-form");
+  if (form?.elements?.message) {
+    form.elements.message.value = `Доброго дня! Цікавить актуальна ціна та замовлення товару: ${product.name} (Артикул: ${product.sku})`;
+    setTimeout(() => (form.elements.name?.value ? form.elements.phone : form.elements.name)?.focus(), 450);
+  }
+  toast("Залиште контакти — менеджер повідомить ціну");
+}
+
+function reconcileCart() {
+  if (!state.cart.length || !state.allProducts.length) return;
+  const byId = new Map(state.allProducts.map((p) => [p.id, p]));
+  const cleaned = [];
+  for (const item of state.cart) {
+    const prod = byId.get(item.id);
+    if (!prod || !canBuyProduct(prod)) continue;
+    const qty = Math.max(1, Math.min(99, Math.floor(Number(item.qty) || 1)));
+    cleaned.push({
+      id: prod.id,
+      name: prod.name,
+      price: Number(prod.price),
+      cost_price: Number(prod.cost_price) || 0,
+      image: prod.images?.[0] || item.image || "",
+      sku: prod.sku,
+      qty,
+    });
+  }
+  if (JSON.stringify(cleaned) !== JSON.stringify(state.cart)) {
+    state.cart = cleaned;
+    saveCart();
+  }
+}
+
 function addToCart(productId, qty = 1) {
   const product = state.allProducts.find((p) => p.id === productId);
   if (!product) return;
+  if (!isInStock(product)) {
+    toast("Цього товару зараз немає в наявності");
+    return;
+  }
+  if (product.price === null || product.price === undefined || Number(product.price) <= 0) {
+    askManagerAboutProduct(product);
+    return;
+  }
   const existing = state.cart.find((c) => c.id === productId);
   if (existing) {
-    existing.qty += qty;
+    existing.qty = Math.min(99, existing.qty + qty);
   } else {
     state.cart.push({
       id: product.id,
       name: product.name,
-      price: product.price || 0,
-      cost_price: product.cost_price || 0,
+      price: Number(product.price),
+      cost_price: Number(product.cost_price) || 0,
       image: product.images?.[0] || "",
       sku: product.sku,
-      qty,
+      qty: Math.min(99, Math.max(1, qty)),
     });
   }
   saveCart();
@@ -588,6 +654,14 @@ function renderGrid() {
 function cardHTML(p) {
   const img = p.images?.[0];
   const avail = availMeta(p.availability);
+  const inStock = isInStock(p);
+  const hasPrice = p.price !== null && p.price !== undefined && Number(p.price) > 0;
+  let actionBtn = `<button class="add-mini" data-add="${esc(p.id)}" title="Додати в кошик" aria-label="Додати в кошик">+</button>`;
+  if (!inStock) {
+    actionBtn = `<button class="add-mini" disabled title="Немає в наявності" aria-label="Немає в наявності">✕</button>`;
+  } else if (!hasPrice) {
+    actionBtn = `<button class="add-mini" data-ask="${esc(p.id)}" title="Уточнити ціну у менеджера" aria-label="Уточнити ціну">?</button>`;
+  }
   return `
     <article class="product-card" data-id="${esc(p.id)}">
       <div class="card-media">
@@ -604,8 +678,8 @@ function cardHTML(p) {
         </div>
         <h3 class="card-title">${esc(p.name)}</h3>
         <div class="card-footer">
-          <span class="card-price ${p.price == null ? "muted" : ""}">${formatPrice(p.price)}</span>
-          <button class="add-mini" data-add="${esc(p.id)}" title="Додати в кошик" aria-label="Додати в кошик">+</button>
+          <span class="card-price ${!hasPrice ? "muted" : ""}">${formatPrice(p.price)}</span>
+          ${actionBtn}
         </div>
       </div>
     </article>`;
@@ -617,6 +691,15 @@ function openProductModal(id) {
   if (!p) return;
   const images = p.images || [];
   const avail = availMeta(p.availability);
+  const inStock = isInStock(p);
+  const hasPrice = p.price !== null && p.price !== undefined && Number(p.price) > 0;
+
+  let modalBtnHtml = `<button class="btn btn-primary btn-full" id="modal-add-btn">Додати в кошик</button>`;
+  if (!inStock) {
+    modalBtnHtml = `<button class="btn btn-primary btn-full" disabled>Немає в наявності</button>`;
+  } else if (!hasPrice) {
+    modalBtnHtml = `<button class="btn btn-primary btn-full" id="modal-ask-btn">Уточнити ціну у менеджера</button>`;
+  }
 
   $("#product-modal").innerHTML = `
     <div class="modal-head">
@@ -639,7 +722,7 @@ function openProductModal(id) {
                   .map(
                     (src, idx) => `
                   <button class="detail-thumb ${idx === 0 ? "active" : ""}" data-src="${esc(src)}">
-                    ${imgTag(src, 'alt=""')}
+                    ${imgTag(src, `alt="" onerror="this.closest('.detail-thumb')?.remove()"`)}
                   </button>`
                   )
                   .join("")}</div>`
@@ -659,13 +742,14 @@ function openProductModal(id) {
             <dt>Доставка</dt><dd>Нова Пошта · Укрпошта (1–2 дні)</dd>
           </dl>
           ${p.description ? `<div class="detail-desc">${esc(p.description)}</div>` : ""}
-          <button class="btn btn-primary btn-full" id="modal-add-btn">Додати в кошик</button>
+          ${modalBtnHtml}
         </div>
       </div>
     </div>
   `;
 
   $("#product-backdrop").hidden = false;
+  syncBodyScrollLock();
 
   $$("#product-modal .detail-thumb").forEach((btn) => {
     btn.onclick = () => {
@@ -676,20 +760,30 @@ function openProductModal(id) {
     };
   });
 
-  $("#modal-add-btn").onclick = () => {
-    addToCart(p.id, 1);
-    $("#product-backdrop").hidden = true;
-  };
+  const addBtn = $("#modal-add-btn");
+  if (addBtn) {
+    addBtn.onclick = () => {
+      addToCart(p.id, 1);
+      $("#product-backdrop").hidden = true;
+      syncBodyScrollLock();
+    };
+  }
+  const askBtn = $("#modal-ask-btn");
+  if (askBtn) {
+    askBtn.onclick = () => askManagerAboutProduct(p);
+  }
 }
 
 /* ---------- Cart Drawer ---------- */
 function openCartDrawer() {
   renderCartDrawer();
   $("#cart-backdrop").hidden = false;
+  syncBodyScrollLock();
 }
 
 function closeCartDrawer() {
   $("#cart-backdrop").hidden = true;
+  syncBodyScrollLock();
 }
 
 function renderCartDrawer() {
@@ -744,9 +838,19 @@ const DELIVERY_LABELS = {
 };
 
 const PAYMENT_LABELS = {
+  full_prepay: "Повна передоплата на картку",
+  cod_prepay: "Післяплата (за мінімальною передоплатою)",
+  // Готові до повернення після відкриття ФОП:
   cod: "Післяплата при отриманні",
   mono: "Карткою онлайн (Monobank / Приват24)",
   iban: "За реквізитами ФОП (IBAN)",
+};
+
+const CONTACT_CHANNEL_LABELS = {
+  telegram: "Telegram",
+  viber: "Viber",
+  whatsapp: "WhatsApp",
+  phone_call: "Телефонний дзвінок",
 };
 
 const IS_LOCAL = location.hostname === "127.0.0.1" || location.hostname === "localhost";
@@ -821,22 +925,31 @@ async function submitOrder(payload) {
   }
   const now = new Date().toLocaleString("uk-UA", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
   const totalQty = (payload.items || []).reduce((s, it) => s + (Number(it.qty) || 1), 0);
+  const phoneDigits = String(payload.phone || "").replace(/\D/g, "");
+  const channelLabel = CONTACT_CHANNEL_LABELS[payload.contact_channel] || payload.contact_channel || "Telegram / Телефон";
+  const quickLinks = phoneDigits.length === 12
+    ? `   ↪ <a href="https://t.me/+${phoneDigits}">Telegram</a> · <a href="https://wa.me/${phoneDigits}">WhatsApp</a>`
+    : "";
   const lines = [
-    `🛍 <b>НОВЕ ЗАМОВЛЕННЯ #${escTg(payload.order_num)}</b>`,
+    `🛍 <b>НОВА ЗАЯВКА НА ЗАМОВЛЕННЯ #${escTg(payload.order_num)}</b>`,
     `🕒 <i>${now}</i>`,
     "━━━━━━━━━━━━━━━━━━━━",
     "👤 <b>Покупець</b>",
     `• Ім'я: <b>${escTg(payload.name)}</b>`,
     `• Телефон: <code>${escTg(payload.phone)}</code>`,
+    `• Де зв'язатись: <b>${escTg(channelLabel)}</b>`,
+  ];
+  if (quickLinks) lines.push(quickLinks);
+  lines.push(
     "",
     "🚚 <b>Доставка та оплата</b>",
     `• Служба: ${escTg(DELIVERY_LABELS[payload.delivery] || payload.delivery)}`,
     `• Місто: <b>${escTg(payload.city)}</b>`,
     `• Адреса / Відділення: ${escTg(payload.branch)}`,
-    `• Оплата: ${escTg(PAYMENT_LABELS[payload.payment] || payload.payment)}`,
+    `• Оплата: <b>${escTg(PAYMENT_LABELS[payload.payment] || payload.payment)}</b>`,
     "━━━━━━━━━━━━━━━━━━━━",
-    `📦 <b>Товари (${totalQty} шт.)</b>`,
-  ];
+    `📦 <b>Товари (${totalQty} шт.)</b>`
+  );
   let totalCost = 0;
   (payload.items || []).forEach((it, idx) => {
     const qty = Number(it.qty) || 1;
@@ -925,6 +1038,10 @@ function bindPhoneMask(input) {
 
 /* ---------- Ukraine Checkout Modal ---------- */
 function openCheckoutModal() {
+  if (!state.cart.length) {
+    toast("Кошик порожній");
+    return;
+  }
   closeCartDrawer();
   const total = cartTotal();
   $("#checkout-modal").innerHTML = `
@@ -939,12 +1056,21 @@ function openCheckoutModal() {
           <strong>${formatPrice(total)}</strong>
         </div>
         <label class="field-label">
-          Ім'я та прізвище *
-          <input class="field-input" name="name" required minlength="2" maxlength="60" placeholder="Олександр Коваленко">
+          Ім'я та прізвище отримувача *
+          <input class="field-input" name="name" required minlength="5" maxlength="60" placeholder="Олександр Коваленко">
         </label>
         <label class="field-label">
           Телефон (Україна) *
           <input class="field-input ua-phone" name="phone" type="tel" required maxlength="19" placeholder="+380 (67) 123-45-67">
+        </label>
+        <label class="field-label">
+          Де з вами зручніше зв'язатись?
+          <select class="field-input" name="contact_channel">
+            <option value="telegram">Telegram</option>
+            <option value="viber">Viber</option>
+            <option value="whatsapp">WhatsApp</option>
+            <option value="phone_call">Телефонний дзвінок</option>
+          </select>
         </label>
         <label class="field-label">
           Спосіб доставки
@@ -970,18 +1096,21 @@ function openCheckoutModal() {
           </div>
         </div>
         <label class="field-label">
-          Оплата
+          Спосіб оплати
           <select class="field-input" name="payment">
-            <option value="cod">Післяплата при отриманні</option>
-            <option value="mono">Карткою онлайн (Monobank / Приват24)</option>
-            <option value="iban">За реквізитами ФОП (IBAN)</option>
+            <option value="full_prepay">Повна передоплата на картку (без комісії пошти)</option>
+            <option value="cod_prepay">Післяплата при отриманні (за мінімальною передоплатою)</option>
           </select>
         </label>
-        <button type="submit" class="btn btn-primary btn-full">Підтвердити замовлення</button>
+        <div class="checkout-note">
+          Після оформлення заявки менеджер зв'яжеться з вами у вибраному месенджері або за телефоном для підтвердження замовлення та реквізитів оплати.
+        </div>
+        <button type="submit" class="btn btn-primary btn-full">Залишити замовлення</button>
       </form>
     </div>
   `;
   $("#checkout-backdrop").hidden = false;
+  syncBodyScrollLock();
 
   const form = $("#checkout-form");
   bindPhoneMask(form.querySelector(".ua-phone"));
@@ -1110,27 +1239,47 @@ function openCheckoutModal() {
 
   form.onsubmit = async (e) => {
     e.preventDefault();
+    if (!state.cart.length) {
+      toast("Кошик порожній");
+      return;
+    }
     const fd = new FormData(form);
+    const fullName = String(fd.get("name") || "").trim();
     const phone = String(fd.get("phone") || "");
+    const city = String(fd.get("city") || "").trim();
+    const branch = String(fd.get("branch") || "").trim();
+    const contactChannel = String(fd.get("contact_channel") || "telegram");
+
+    if (!isValidFullName(fullName)) {
+      toast("Введіть ім'я та прізвище отримувача (два слова)");
+      form.elements.name?.focus();
+      return;
+    }
     if (!isValidUaPhone(phone)) {
       toast("Введіть коректний український номер (+380 XX XXX-XX-XX)");
       form.querySelector(".ua-phone")?.focus();
       return;
     }
+    if (city.length < 2 || branch.length < 2) {
+      toast("Вкажіть місто та відділення / адресу доставки");
+      return;
+    }
+
     const submitBtn = form.querySelector('button[type="submit"]');
     if (submitBtn) {
       submitBtn.disabled = true;
-      submitBtn.textContent = "Надсилаємо…";
+      submitBtn.textContent = "Надсилаємо заявку…";
     }
 
     const orderNum = Math.floor(100000 + Math.random() * 900000);
     const payload = {
       order_num: orderNum,
-      name: String(fd.get("name") || "").trim(),
+      name: fullName,
       phone,
-      city: String(fd.get("city") || "").trim(),
+      contact_channel: contactChannel,
+      city,
       delivery: fd.get("delivery"),
-      branch: String(fd.get("branch") || "").trim(),
+      branch,
       payment: fd.get("payment"),
       items: state.cart,
       total: cartTotal(),
@@ -1140,10 +1289,10 @@ function openCheckoutModal() {
       await submitOrder(payload);
     } catch (err) {
       console.error(err);
-      toast("Не вдалося надіслати в Telegram, спробуйте ще раз");
+      toast("Не вдалося надіслати заявку, перевірте інтернет і спробуйте ще раз");
       if (submitBtn) {
         submitBtn.disabled = false;
-        submitBtn.textContent = "Підтвердити замовлення";
+        submitBtn.textContent = "Залишити замовлення";
       }
       return;
     }
@@ -1162,15 +1311,13 @@ function openCheckoutModal() {
           payment: payload.payment,
           items: payload.items,
           total: payload.total,
-          status: "Нове",
+          status: "Очікує підтвердження",
         });
         if (state.user) {
           await sb.from("profiles").upsert({
             id: state.user.id,
             full_name: payload.name,
             phone: payload.phone,
-            city: payload.city,
-            branch: payload.branch,
             updated_at: new Date().toISOString(),
           });
           await loadProfile();
@@ -1180,18 +1327,19 @@ function openCheckoutModal() {
       }
     }
 
+    const channelName = CONTACT_CHANNEL_LABELS[contactChannel] || "месенджері";
     state.cart = [];
     saveCart();
     $("#checkout-modal").innerHTML = `
       <div class="modal-head">
-        <h2>Замовлення прийнято</h2>
+        <h2>Заявку прийнято</h2>
         <button class="icon-btn" data-close-checkout aria-label="Закрити">✕</button>
       </div>
       <div class="modal-body" style="text-align:center;padding:36px 24px">
         <div style="font-size:38px;margin-bottom:10px">✓</div>
-        <h3 style="margin:0 0 8px;font-size:20px">Дякуємо! Замовлення #${orderNum}</h3>
-        <p style="color:var(--ink-secondary);font-size:14px;margin:0 0 22px">
-          Ми зв'яжемося з вами найближчим часом та надішлемо ТТН Нової Пошти.
+        <h3 style="margin:0 0 10px;font-size:20px">Дякуємо! Замовлення #${orderNum}</h3>
+        <p style="color:var(--ink-secondary);font-size:14px;line-height:1.55;margin:0 0 22px">
+          Вашу заявку отримано. Наш менеджер зв'яжеться з вами (${esc(channelName)}: <strong>${esc(phone)}</strong>) найближчим часом для підтвердження замовлення, оплати та відправки.
         </p>
         <button class="btn btn-primary" data-close-checkout>Повернутися до каталогу</button>
       </div>
@@ -1245,6 +1393,7 @@ function openAccountModal(defaultTab = "login") {
   const backdrop = $("#account-backdrop");
   const modal = $("#account-modal");
   backdrop.hidden = false;
+  syncBodyScrollLock();
 
   if (!sb) {
     modal.innerHTML = `
@@ -1603,6 +1752,11 @@ async function renderCabinetModal(tab = "profile") {
       const fullName = String(fd.get("full_name") || "").trim();
       const phone = String(fd.get("phone") || "").trim();
 
+      if (fullName && !isValidFullName(fullName)) {
+        toast("Введіть ім'я та прізвище (два слова)");
+        box.querySelector('input[name="full_name"]')?.focus();
+        return;
+      }
       if (phone && !isValidUaPhone(phone)) {
         toast("Введіть коректний український номер (+380 XX XXX-XX-XX)");
         box.querySelector(".ua-phone")?.focus();
@@ -1696,16 +1850,25 @@ function bindEvents() {
     if (e.target === $("#cart-backdrop")) closeCartDrawer();
   };
   $("#product-backdrop").onclick = (e) => {
-    if (e.target === $("#product-backdrop")) $("#product-backdrop").hidden = true;
-  };
-  $("#checkout-backdrop").onclick = (e) => {
-    if (e.target === $("#checkout-backdrop")) $("#checkout-backdrop").hidden = true;
+    if (e.target === $("#product-backdrop")) {
+      $("#product-backdrop").hidden = true;
+      syncBodyScrollLock();
+    }
   };
 
   document.addEventListener("click", (e) => {
-    if (e.target.closest("[data-close-product]")) $("#product-backdrop").hidden = true;
-    if (e.target.closest("[data-close-checkout]")) $("#checkout-backdrop").hidden = true;
-    if (e.target.closest("[data-close-account]")) $("#account-backdrop").hidden = true;
+    if (e.target.closest("[data-close-product]")) {
+      $("#product-backdrop").hidden = true;
+      syncBodyScrollLock();
+    }
+    if (e.target.closest("[data-close-checkout]")) {
+      $("#checkout-backdrop").hidden = true;
+      syncBodyScrollLock();
+    }
+    if (e.target.closest("[data-close-account]")) {
+      $("#account-backdrop").hidden = true;
+      syncBodyScrollLock();
+    }
   });
 
   document.addEventListener("keydown", (e) => {
@@ -1714,6 +1877,7 @@ function bindEvents() {
       $("#checkout-backdrop").hidden = true;
       $("#account-backdrop").hidden = true;
       closeCartDrawer();
+      syncBodyScrollLock();
     }
   });
 
@@ -1754,6 +1918,8 @@ function bindEvents() {
   };
   $("#search-input").addEventListener("input", (e) => onSearch(e.target.value));
   $("#mobile-search-input").addEventListener("input", (e) => onSearch(e.target.value));
+  $("#search-input").addEventListener("search", (e) => onSearch(e.target.value));
+  $("#mobile-search-input").addEventListener("search", (e) => onSearch(e.target.value));
   $("#search-input").addEventListener("keydown", onSearchKey);
   $("#mobile-search-input").addEventListener("keydown", onSearchKey);
 
@@ -1782,6 +1948,13 @@ function bindEvents() {
   });
 
   $("#product-grid").addEventListener("click", (e) => {
+    const askBtn = e.target.closest("[data-ask]");
+    if (askBtn) {
+      e.stopPropagation();
+      const prod = state.allProducts.find((p) => p.id === askBtn.dataset.ask);
+      if (prod) askManagerAboutProduct(prod);
+      return;
+    }
     const addBtn = e.target.closest("[data-add]");
     if (addBtn) {
       e.stopPropagation();
@@ -1832,11 +2005,16 @@ function bindEvents() {
         contactForm.elements.email?.focus();
         return;
       }
+      const submitBtn = contactForm.querySelector('button[type="submit"]');
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = "Надсилаємо…";
+      }
       try {
         await submitContact({
           name: String(fd.get("name") || "").trim(),
           phone,
-          email: String(fd.get("email") || "").trim(),
+          email,
           message: String(fd.get("message") || "").trim(),
         });
         contactForm.reset();
@@ -1844,6 +2022,11 @@ function bindEvents() {
       } catch (err) {
         console.error(err);
         toast("Помилка відправки, спробуйте ще раз");
+      } finally {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = "Надіслати";
+        }
       }
     };
   }
@@ -1861,6 +2044,7 @@ async function init() {
     const data = await res.json();
     state.allProducts = data.products || [];
     state.categories = data.categories || [];
+    reconcileCart();
     renderHero();
     applyFilters(true);
   } catch (err) {
