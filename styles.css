@@ -1103,18 +1103,20 @@ html[data-theme="dark"] .ico-moon { display: none; }
 
 .detail-layout {
   display: grid;
-  grid-template-columns: 320px 1fr;
-  gap: 28px;
+  grid-template-columns: 440px 1fr;
+  gap: 32px;
 }
 
 .detail-stage {
-  height: 320px;
-  padding: 18px;
+  height: 440px;
+  padding: 10px;
   border-radius: 18px;
   background: var(--surface-image);
   display: flex;
   align-items: center;
   justify-content: center;
+  cursor: zoom-in;
+  position: relative;
 }
 
 .detail-stage img {
@@ -1123,25 +1125,30 @@ html[data-theme="dark"] .ico-moon { display: none; }
   object-fit: contain;
   mix-blend-mode: multiply;
   display: block;
+  transition: transform 0.2s ease;
+}
+.detail-stage:hover img {
+  transform: scale(1.03);
 }
 
 .detail-thumbs {
   display: flex;
-  gap: 8px;
-  margin-top: 10px;
+  gap: 10px;
+  margin-top: 12px;
   flex-wrap: wrap;
 }
 
 .detail-thumb {
-  width: 52px;
-  height: 52px;
+  width: 64px;
+  height: 64px;
   padding: 4px;
-  border-radius: 10px;
+  border-radius: 12px;
   border: 1.5px solid var(--border);
   background: var(--surface-image);
   display: flex;
   align-items: center;
   justify-content: center;
+  cursor: pointer;
 }
 
 .detail-thumb.active { border-color: var(--ink); }
@@ -1570,7 +1577,7 @@ html[data-theme="dark"] .ico-moon { display: none; }
   .contacts-card { padding: 26px 20px; border-radius: 22px; }
   .contacts-grid { grid-template-columns: 1fr; gap: 26px; }
   .detail-layout { grid-template-columns: 1fr; gap: 18px; }
-  .detail-stage { height: 240px; }
+  .detail-stage { height: 340px; padding: 8px; }
   .modal-body { padding: 16px; }
   /* Запобігаємо авто-зуму iOS Safari при фокусі в полях */
   .field-input, .mobile-search-inner input, .select-control { font-size: 16px; }
@@ -1997,4 +2004,38 @@ html[data-theme="dark"] .ico-moon { display: none; }
   height: 6px;
   border-radius: 50%;
   display: inline-block;
+}
+
+/* ---------- Wider Product Modal & Fullscreen Image Lightbox ---------- */
+.modal-wide {
+  max-width: 960px !important;
+}
+.img-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  background: rgba(10, 10, 12, 0.88);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  cursor: zoom-out;
+}
+.img-lightbox-box {
+  background: #ffffff;
+  border-radius: 20px;
+  padding: 16px;
+  max-width: 92vw;
+  max-height: 90vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+}
+.img-lightbox-box img {
+  max-width: 86vw;
+  max-height: 84vh;
+  object-fit: contain;
+  display: block;
 }

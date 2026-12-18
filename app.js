@@ -997,6 +997,20 @@ function openProductModal(id) {
     };
   });
 
+  const mainStage = $("#product-modal .detail-stage");
+  if (mainStage) {
+    mainStage.onclick = () => {
+      const mainImg = $("#detail-main-img");
+      if (!mainImg || !mainImg.src) return;
+      const lb = document.createElement("div");
+      lb.className = "img-lightbox";
+      lb.innerHTML = `<div class="img-lightbox-box"><img src="${esc(mainImg.src)}" alt="${esc(p.name)}" referrerpolicy="no-referrer"></div>`;
+      const closeLb = () => lb.remove();
+      lb.onclick = closeLb;
+      document.body.appendChild(lb);
+    };
+  }
+
   $$("#product-modal .detail-thumb").forEach((btn) => {
     btn.onclick = () => {
       $$("#product-modal .detail-thumb").forEach((b) => b.classList.remove("active"));
